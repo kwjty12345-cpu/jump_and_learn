@@ -14,20 +14,21 @@ class RespawnBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final GameStrings strings = GameStrings(locale);
-
     return IgnorePointer(
       child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.96),
+            color: const Color(0xFF161A23).withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFE5E7EB)),
+            border: Border.all(
+              color: const Color(0xFFF43F8E).withValues(alpha: 0.45),
+            ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF1F2937).withValues(alpha: 0.14),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
+                color: Colors.black.withValues(alpha: 0.48),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
             ],
           ),
@@ -37,12 +38,12 @@ class RespawnBanner extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE91E63).withValues(alpha: 0.10),
+                  color: const Color(0xFFF43F8E).withValues(alpha: 0.16),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.refresh_rounded,
-                  color: Color(0xFFE91E63),
+                  color: Color(0xFFF43F8E),
                   size: 28,
                 ),
               ),
@@ -50,7 +51,7 @@ class RespawnBanner extends StatelessWidget {
               Text(
                 strings.fellTitle,
                 style: const TextStyle(
-                  color: Color(0xFF1F2937),
+                  color: Color(0xFFF9FAFB),
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                 ),
@@ -59,7 +60,7 @@ class RespawnBanner extends StatelessWidget {
               Text(
                 strings.fellSubtitle(penaltySeconds),
                 style: const TextStyle(
-                  color: Color(0xFF6B7280),
+                  color: Color(0xFFCBD5E1),
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
                 ),

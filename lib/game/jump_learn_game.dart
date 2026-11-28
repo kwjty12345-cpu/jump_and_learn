@@ -22,34 +22,32 @@ enum GamePhase {
 
 enum GameLocale { en, zh }
 
-/// Centralized copy so the entire engine UI can switch between EN and ZH cleanly.
 class GameStrings {
   final GameLocale locale;
   const GameStrings(this.locale);
 
   bool get _zh => locale == GameLocale.zh;
-
-  String get holdHint => _zh ? '按住蓄力 · 松手起跳' : 'Hold to charge · Release to jump';
+  String get holdHint =>
+      _zh ? '按住蓄力 · 松手起跳' : 'Hold to charge · Release to jump';
   String get muteTooltip => _zh ? '静音' : 'Mute';
   String get unmuteTooltip => _zh ? '取消静音' : 'Unmute';
   String get fellTitle => _zh ? '踩空掉落了' : 'Missed the platform';
-  String fellSubtitle(int sec) =>
-      _zh ? '+$sec 秒罚时 · 正在返回上一平台重答' : '+${sec}s penalty · Returning to previous platform';
+  String fellSubtitle(int sec) => _zh
+      ? '+$sec 秒罚时 · 正在返回上一平台重答'
+      : '+${sec}s penalty · Returning to previous platform';
   String penaltyToast(int sec) => _zh ? '+$sec秒 罚时' : '+${sec}s Penalty';
   String perfectToast(int streak) => streak > 1 ? 'PERFECT ×$streak' : 'PERFECT!';
+  String endlessQuestionLabel(int q) => _zh ? '第 $q 题' : 'Q $q';
 }
 
-enum _LandingOutcome {
-  nextPlatform,
-  currentPlatform,
-  gapFall,
-}
+enum _LandingOutcome { nextPlatform, currentPlatform, gapFall }
+
+enum _SpacingTier { near, medium, far }
 
 class _FadingAudio {
   final AudioPlayer player;
   final double startVolume;
   double remainingSec;
-
   _FadingAudio({
     required this.player,
     required this.startVolume,
@@ -57,10 +55,14 @@ class _FadingAudio {
   });
 }
 
-/// Telemetry & end-of-run summary data for analytics and result screen.
 class GameRunStats {
-  int gameplayTimeMs = 0;
+  final int seed;
+  final int threeStarMaxSeconds;
+  GameRunStats({required this.seed, required this.threeStarMaxSeconds});
+
+  int actualTimeMs = 0;
   int penaltyTimeMs = 0;
+  int gameplayTimeMs = 0;
   int fallCount = 0;
   int perfectCount = 0;
   int currentPerfectStreak = 0;
@@ -69,8 +71,9 @@ class GameRunStats {
   final List<int> chargeDurationsMs = [];
 
   int get starRating {
-    if (fallCount == 0 && perfectCount >= 2) return 3;
-    if (fallCount <= 1) return 2;
+    final double sec = gameplayTimeMs / 1000.0;
+    if (fallCount == 0 && sec <= threeStarMaxSeconds) return 3;
+    if (fallCount <= 2 && sec <= threeStarMaxSeconds * 1.65) return 2;
     return 1;
   }
 }
@@ -80,21 +83,18 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   static const String quizOverlayId = 'QuizOverlay';
   static const String respawnOverlayId = 'RespawnBanner';
 
-  /// Remembers the user's mute preference when restarting or re-entering the game.
   static bool persistedMuted = false;
+  static bool hasCompletedOnboardingHint = false;
 
   final int totalPlatforms;
+  final bool isEndless;
+  final int seed;
   final void Function(int platformIndex, bool isPenaltyReanswer) onTriggerQuiz;
   final void Function(int platformIndex) onProgressChanged;
   final void Function(int gameplayTimeMs) onCourseCompleted;
-
-  /// Pauses stopwatch while answering quizzes; falls add a predictable fixed penalty.
   final bool pauseTimerDuringQuiz;
-
-  /// Fixed time penalty added per fall (default 3000ms = +3s).
   final int fallPenaltyMs;
-
-  /// Switchable UI language (default English).
+  final bool showTrajectoryAfterTutorial;
   final GameLocale locale;
 
   JumpLearnGame({
@@ -102,28 +102,36 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     required this.onTriggerQuiz,
     required this.onProgressChanged,
     required this.onCourseCompleted,
+    int? seed,
+    this.isEndless = false,
     this.pauseTimerDuringQuiz = true,
     this.fallPenaltyMs = 3000,
+    this.showTrajectoryAfterTutorial = false,
     this.locale = GameLocale.en,
-  }) : _isMuted = persistedMuted;
+    int? threeStarTargetSeconds,
+  })  : seed = seed ?? (DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF),
+        _isMuted = persistedMuted,
+        stats = GameRunStats(
+          seed: seed ?? (DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF),
+          threeStarMaxSeconds:
+              threeStarTargetSeconds ?? math.max(18, totalPlatforms * 7),
+        );
 
-  // Fixed-timestep physics (120Hz) for identical jump distance on 60Hz & 144Hz screens
+  // 120Hz fixed timestep -> identical jump distance on 60Hz & 144Hz monitors
   static const double _fixedStep = 1.0 / 120.0;
-
-  // Exact match to charge_1200ms.wav (1.2s). Changing this auto-scales playbackRate.
   static const double _chargeAssetBaseSec = 1.2;
   static const double _maxChargeSec = 1.2;
-  static const double _chargeFadeOutSec = 0.065; // 65ms smooth fade-out (no click/pop)
+  static const double _chargeFadeOutSec = 0.065; // 65ms smooth fade-out
 
+  // Max spacing = 328 vs max jump = 410 -> exact 20% safety margin
   static const double _minJumpDistance = 58.0;
-  // ~1.3x farthest platform spacing (~265) so full charge overshoots
-  static const double _maxJumpDistance = 350.0;
+  static const double _maxJumpDistance = 410.0;
   static const double _jumpDuration = 0.45;
-  static const double _fallDuration = 0.46;
+  static const double _fallDuration = 0.45;
+  static const double _fallBufferPause = 0.40; // Clear fall perception before popup
   static const double _respawnDropDuration = 0.44;
   static const double _edgeTolerance = 1.06;
 
-  // Audio asset names & balanced volumes (leaves headroom for future BGM)
   static const String _sfxCharge = 'charge_1200ms.wav';
   static const String _sfxJump = 'jump.wav';
   static const String _sfxLand = 'land.wav';
@@ -138,43 +146,46 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   static const double _volFail = 0.58;
   static const double _volCorrect = 0.55;
 
-  final math.Random _random = math.Random();
+  late final math.Random _random = math.Random(seed);
   final Stopwatch _stopwatch = Stopwatch();
   final Set<String> _availableAudioFiles = {};
   final Map<String, AudioPool> _sfxPools = {};
   final List<_FadingAudio> _fadingChargePlayers = [];
-  final GameRunStats stats = GameRunStats();
+  final GameRunStats stats;
 
   final ValueNotifier<int> elapsedMsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> progressNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> perfectCountNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> penaltyToastEventNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> penaltyFlashCountNotifier = ValueNotifier<int>(0);
   final ValueNotifier<GamePhase> phaseNotifier =
       ValueNotifier<GamePhase>(GamePhase.readyToJump);
 
   final List<PlatformComponent> _platforms = [];
+  final List<_SpacingTier> _recentTiers = [];
+  final List<bool> _recentUpRight = [];
   late PlayerComponent _player;
   late ChargeIndicator _chargeIndicator;
   late JumpTrajectoryPreview _trajectoryPreview;
 
   bool _isMuted;
-  bool _audioInitializedOnGesture = false;
+  bool _audioInitialized = false;
   bool _hasStartedTimer = false;
+  bool _pausedByLifecycle = false;
   int _chargePlayToken = 0;
   AudioPlayer? _activeChargePlayer;
 
   int currentPlatformIndex = 0;
+  int lastPenaltyDeltaMs = 3000;
+  int _consecutiveFalls = 0;
 
-  // Fixed timestep accumulator
   double _physicsAccumulator = 0.0;
-
-  // Charge state: one press = at most one jump; 100% triggers instant auto-jump
   double _chargeElapsedSec = 0.0;
   bool _pressConsumed = false;
   bool _isDragging = false;
   bool _pendingTapCancel = false;
   double _tapCancelGraceSec = 0.0;
 
-  // Parabolic flight state
   double _jumpElapsed = 0.0;
   double _jumpStartWx = 0.0;
   double _jumpStartWy = 0.0;
@@ -183,34 +194,26 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   double _jumpPeakHeight = 115.0;
   double _jumpSpinSign = 1.0;
 
-  // Fall & respawn state
   double _fallElapsed = 0.0;
   double _respawnElapsed = 0.0;
   double _fallStartWx = 0.0;
   double _fallStartWy = 0.0;
   double _cameraFallDip = 0.0;
 
-  // Smooth camera target
   Vector2 _cameraTarget = Vector2.zero();
+  double _targetZoom = 0.85;
 
   bool get isMuted => _isMuted;
   set isMuted(bool value) {
     _isMuted = value;
     persistedMuted = value;
-    if (value) {
-      _stopAllChargeAudioImmediately();
-    }
+    if (value) _stopAllChargeAudioImmediately();
   }
 
   GameStrings get _strings => GameStrings(locale);
-
   GamePhase get phase => phaseNotifier.value;
   set _phase(GamePhase value) => phaseNotifier.value = value;
-
-  /// True normalized charge [0.0..1.0], shared directly by overhead bar & jump physics.
   double get charge01 => (_chargeElapsedSec / _maxChargeSec).clamp(0.0, 1.0);
-
-  /// Total gameplay time including fixed fall penalties (starts on first press).
   int get totalGameplayTimeMs =>
       _stopwatch.elapsedMilliseconds + stats.penaltyTimeMs;
 
@@ -225,47 +228,34 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   @override
-  Color backgroundColor() => const Color(0xFFF2F3F7);
+  Color backgroundColor() => const Color(0xFF0B0D12);
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-
     await _scanAudioManifest();
     camera.viewfinder.anchor = Anchor.center;
-    _applyResponsiveZoom();
+    camera.backdrop.add(_DarkParallaxBackdrop());
 
-    final PlatformComponent startPlatform = _createPlatform(
-      index: 0,
-      wx: 0.0,
-      wy: 0.0,
-    );
-    _platforms.add(startPlatform);
-    world.add(startPlatform);
+    final PlatformComponent start = _createPlatform(index: 0, wx: 0.0, wy: 0.0);
+    _platforms.add(start);
+    world.add(start);
 
-    // Spawn 2 platforms ahead so current + next + peek of 3rd are visible on screen
     _ensureUpcomingPlatforms();
     _syncTargetPlatformGlow();
 
     _player = PlayerComponent()..syncTransform();
     _chargeIndicator = ChargeIndicator();
     _trajectoryPreview = JumpTrajectoryPreview();
-
-    world.add(_trajectoryPreview);
-    world.add(_player);
-    world.add(_chargeIndicator);
+    world.addAll([_trajectoryPreview, _player, _chargeIndicator]);
 
     _updateCameraTarget(snapImmediately: true);
-    // Note: timer intentionally stays at 00:00.0 until the player's first press.
   }
 
   @override
   void onGameResize(Vector2 size) {
     super.onGameResize(size);
-    if (isLoaded) {
-      _applyResponsiveZoom();
-      _updateCameraTarget();
-    }
+    if (isLoaded) _updateCameraTarget();
   }
 
   @override
@@ -273,6 +263,17 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     super.lifecycleStateChange(state);
     if (state != AppLifecycleState.resumed) {
       _cancelCharge();
+      if (_stopwatch.isRunning) {
+        _stopwatch.stop();
+        _pausedByLifecycle = true;
+      }
+    } else if (_pausedByLifecycle) {
+      _pausedByLifecycle = false;
+      if (_hasStartedTimer &&
+          phase != GamePhase.answeringQuiz &&
+          phase != GamePhase.finished) {
+        _stopwatch.start();
+      }
     }
   }
 
@@ -287,22 +288,24 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     elapsedMsNotifier.dispose();
     progressNotifier.dispose();
     perfectCountNotifier.dispose();
+    penaltyToastEventNotifier.dispose();
+    penaltyFlashCountNotifier.dispose();
     phaseNotifier.dispose();
     super.onRemove();
   }
 
-  void _applyResponsiveZoom() {
-    final double w = size.x > 0 ? size.x : 800.0;
-    final double h = size.y > 0 ? size.y : 640.0;
-    // Frame enlarged platforms at ~15-22% width while keeping top HUD completely clear
-    final double zoomByWidth = w / 860.0;
-    final double zoomByHeight = h / 580.0;
-    camera.viewfinder.zoom = math.min(zoomByWidth, zoomByHeight).clamp(0.46, 1.02);
+  /// Adds a fixed penalty (used on fall respawn or optional wrong-answer penalty)
+  /// and triggers the floating red "+Xs" toast next to the stopwatch.
+  void addTimePenalty(int penaltyMs) {
+    if (penaltyMs <= 0) return;
+    lastPenaltyDeltaMs = penaltyMs;
+    stats.penaltyTimeMs += penaltyMs;
+    elapsedMsNotifier.value = totalGameplayTimeMs;
+    penaltyToastEventNotifier.value++;
+    penaltyFlashCountNotifier.value++;
   }
 
-  // =========================================================
-  // Audio Engine (User-Gesture Init, Preload, Pooling & Fade-Out)
-  // =========================================================
+  // ==================== Audio Engine ====================
 
   Future<void> _scanAudioManifest() async {
     try {
@@ -313,55 +316,29 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
           _availableAudioFiles.add(asset.substring('assets/audio/'.length));
         }
       }
-      // Preload raw bytes into cache without touching Web Audio playback
       final List<String> toPreload = [
-        _sfxCharge,
-        _sfxJump,
-        _sfxLand,
-        _sfxPerfect,
-        _sfxFail,
-        _sfxCorrect,
+        _sfxCharge, _sfxJump, _sfxLand, _sfxPerfect, _sfxFail, _sfxCorrect,
       ].where(_availableAudioFiles.contains).toList();
       if (toPreload.isNotEmpty) {
         await FlameAudio.audioCache.loadAll(toPreload);
       }
-    } catch (_) {
-      // Safe silent fallback when audio files are not bundled yet.
-    }
+    } catch (_) {}
   }
 
-  /// Lazily creates multi-instance AudioPools on the first user gesture
-  /// to satisfy browser autoplay rules and support rapid overlapping playback.
   Future<void> _initAudioOnFirstGesture() async {
-    if (_audioInitializedOnGesture) return;
-    _audioInitializedOnGesture = true;
-
-    const List<String> pooledFiles = [
-      _sfxJump,
-      _sfxLand,
-      _sfxPerfect,
-      _sfxFail,
-      _sfxCorrect,
-    ];
-
-    for (final String file in pooledFiles) {
-      if (!_availableAudioFiles.contains(file)) continue;
+    if (_audioInitialized) return;
+    _audioInitialized = true;
+    for (final String f in [_sfxJump, _sfxLand, _sfxPerfect, _sfxFail, _sfxCorrect]) {
+      if (!_availableAudioFiles.contains(f)) continue;
       try {
-        _sfxPools[file] = await FlameAudio.createPool(
-          file,
-          minPlayers: 1,
-          maxPlayers: 4,
-        );
-      } catch (_) {
-        // Ignore pool creation errors on restricted devices.
-      }
+        _sfxPools[f] = await FlameAudio.createPool(f, minPlayers: 1, maxPlayers: 4);
+      } catch (_) {}
     }
   }
 
   void _startChargeSound() {
     if (_isMuted || !_availableAudioFiles.contains(_sfxCharge)) return;
     _fadeOutActiveChargeSound();
-
     final int token = ++_chargePlayToken;
     final double rate = (_chargeAssetBaseSec / _maxChargeSec).clamp(0.5, 2.0);
 
@@ -382,13 +359,11 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     }).catchError((_) {});
   }
 
-  /// Smooth 65ms fade-out when charge stops (prevents hard-cut click/pop).
   void _fadeOutActiveChargeSound() {
     _chargePlayToken++;
     final AudioPlayer? active = _activeChargePlayer;
     _activeChargePlayer = null;
     if (active == null) return;
-
     _fadingChargePlayers.add(
       _FadingAudio(
         player: active,
@@ -399,8 +374,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void _stepAudioFades(double dt) {
-    if (_fadingChargePlayers.isEmpty) return;
-
     for (int i = _fadingChargePlayers.length - 1; i >= 0; i--) {
       final _FadingAudio item = _fadingChargePlayers[i];
       item.remainingSec -= dt;
@@ -429,40 +402,46 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _fadingChargePlayers.clear();
   }
 
-  void _playPooledSfx(String fileName, {required double volume}) {
-    if (_isMuted || !_availableAudioFiles.contains(fileName)) return;
-
-    final AudioPool? pool = _sfxPools[fileName];
+  void _playPooledSfx(String file, {required double volume}) {
+    if (_isMuted || !_availableAudioFiles.contains(file)) return;
+    final AudioPool? pool = _sfxPools[file];
     if (pool != null) {
       pool.start(volume: volume).catchError((_) => () {});
       return;
     }
-
-    // Fallback if pool is still initializing on the very first press
-    FlameAudio.play(fileName, volume: volume).catchError((_) => AudioPlayer());
+    FlameAudio.play(file, volume: volume).catchError((_) => AudioPlayer());
   }
 
-  // =========================================================
-  // Input Handling (Strict State Guard + Single Jump Per Press)
-  // =========================================================
+  void _playPerfectSfxWithComboPitch(int streak) {
+    if (_isMuted || !_availableAudioFiles.contains(_sfxPerfect)) return;
+    if (streak <= 1) {
+      _playPooledSfx(_sfxPerfect, volume: _volPerfect);
+      return;
+    }
+    final double pitch = (1.0 + (streak - 1) * 0.08).clamp(1.0, 1.48);
+    FlameAudio.play(_sfxPerfect, volume: _volPerfect).then((player) async {
+      try {
+        await player.setPlaybackRate(pitch);
+        player.onPlayerComplete.first.then((_) => player.dispose()).catchError((_) {});
+      } catch (_) {}
+    }).catchError((_) {});
+  }
+
+  // ==================== Input & State Guard ====================
 
   void _beginCharge() {
     if (phase != GamePhase.readyToJump || _pressConsumed) return;
-
-    // Initialize audio pools & start stopwatch on the player's very first press
     _initAudioOnFirstGesture();
     if (!_hasStartedTimer) {
       _hasStartedTimer = true;
       _stopwatch.start();
     }
-
     _phase = GamePhase.charging;
     _chargeElapsedSec = 0.0;
     _pendingTapCancel = false;
     _chargeIndicator.visible = true;
     _chargeIndicator.charge01 = 0.0;
     _trajectoryPreview.visible = true;
-
     _startChargeSound();
     _updateChargingVisuals();
   }
@@ -493,11 +472,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   void onTapUp(TapUpEvent event) {
     super.onTapUp(event);
     _pendingTapCancel = false;
-    final bool wasConsumed = _pressConsumed;
+    final bool consumed = _pressConsumed;
     _pressConsumed = false;
-    if (!wasConsumed && phase == GamePhase.charging) {
-      _releaseJump();
-    }
+    if (!consumed && phase == GamePhase.charging) _releaseJump();
   }
 
   @override
@@ -514,9 +491,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     super.onDragStart(event);
     _isDragging = true;
     _pendingTapCancel = false;
-    if (phase == GamePhase.readyToJump && !_pressConsumed) {
-      _beginCharge();
-    }
+    if (phase == GamePhase.readyToJump && !_pressConsumed) _beginCharge();
   }
 
   @override
@@ -524,11 +499,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     super.onDragEnd(event);
     _isDragging = false;
     _pendingTapCancel = false;
-    final bool wasConsumed = _pressConsumed;
+    final bool consumed = _pressConsumed;
     _pressConsumed = false;
-    if (!wasConsumed && phase == GamePhase.charging) {
-      _releaseJump();
-    }
+    if (!consumed && phase == GamePhase.charging) _releaseJump();
   }
 
   @override
@@ -537,7 +510,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _cancelCharge();
   }
 
-  /// Invoked by QuizOverlayDialog once the student answers (or reaches max attempts).
   void resumeAfterCorrectAnswer() {
     _playPooledSfx(_sfxCorrect, volume: _volCorrect);
     _hideOverlay(quizOverlayId);
@@ -546,33 +518,25 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _chargeIndicator.visible = false;
     _chargeIndicator.charge01 = 0.0;
     if (phase == GamePhase.answeringQuiz) {
-      if (pauseTimerDuringQuiz && _hasStartedTimer) {
-        _stopwatch.start();
-      }
+      if (pauseTimerDuringQuiz && _hasStartedTimer) _stopwatch.start();
       _phase = GamePhase.readyToJump;
     }
   }
 
-  // =========================================================
-  // Fixed-Timestep Main Loop
-  // =========================================================
+  // ==================== Physics & Camera Loop ====================
 
   @override
   void update(double dt) {
     super.update(dt);
-
     final double safeDt = dt.clamp(0.0, 0.05);
     _stepAudioFades(safeDt);
 
     if (phase != GamePhase.finished) {
       elapsedMsNotifier.value = totalGameplayTimeMs;
     }
-
     if (_pendingTapCancel && !_isDragging) {
       _tapCancelGraceSec += safeDt;
-      if (_tapCancelGraceSec > 0.08) {
-        _cancelCharge();
-      }
+      if (_tapCancelGraceSec > 0.08) _cancelCharge();
     }
 
     _physicsAccumulator += safeDt;
@@ -581,28 +545,34 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       _physicsAccumulator -= _fixedStep;
     }
 
-    // Frame-rate-independent smooth camera follow
     _updateCameraTarget();
-    final double smoothFactor = 1.0 - math.exp(-6.5 * safeDt);
-    final Vector2 camPos = camera.viewfinder.position;
-    camera.moveTo(
-      Vector2(
-        camPos.x + (_cameraTarget.x - camPos.x) * smoothFactor,
-        camPos.y + (_cameraTarget.y - camPos.y) * smoothFactor,
-      ),
-    );
+    final double panA = 1.0 - math.exp(-6.5 * safeDt);
+    final double zoomA = 1.0 - math.exp(-5.0 * safeDt);
+    final Vector2 c = camera.viewfinder.position;
+    camera.moveTo(Vector2(
+      c.x + (_cameraTarget.x - c.x) * panA,
+      c.y + (_cameraTarget.y - c.y) * panA,
+    ));
+    camera.viewfinder.zoom += (_targetZoom - camera.viewfinder.zoom) * zoomA;
   }
 
-  void _stepPhysics(double stepDt) {
+  void _stepPhysics(double dt) {
     switch (phase) {
       case GamePhase.charging:
-        _stepCharging(stepDt);
+        _chargeElapsedSec += dt;
+        if (_chargeElapsedSec >= _maxChargeSec) {
+          _chargeElapsedSec = _maxChargeSec;
+          _pressConsumed = true;
+          _releaseJump();
+        } else {
+          _updateChargingVisuals();
+        }
       case GamePhase.jumping:
-        _stepJumping(stepDt);
+        _stepJumping(dt);
       case GamePhase.falling:
-        _stepFalling(stepDt);
+        _stepFalling(dt);
       case GamePhase.respawning:
-        _stepRespawning(stepDt);
+        _stepRespawning(dt);
       case GamePhase.readyToJump:
       case GamePhase.answeringQuiz:
       case GamePhase.finished:
@@ -613,82 +583,63 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   Vector2 _aimDirection() {
     final PlatformComponent? next = _nextPlatform;
     if (next == null) return Vector2(1.0, 0.0);
-    final Vector2 delta = Vector2(next.wx - _player.wx, next.wy - _player.wy);
-    if (delta.length2 < 1e-4) return Vector2(1.0, 0.0);
-    return delta.normalized();
-  }
-
-  void _stepCharging(double stepDt) {
-    _chargeElapsedSec += stepDt;
-
-    // P0 Rule: Auto-jump on the exact frame charge hits 100%, zero pause.
-    if (_chargeElapsedSec >= _maxChargeSec) {
-      _chargeElapsedSec = _maxChargeSec;
-      _pressConsumed = true; // Release afterwards will not trigger a second jump
-      _releaseJump();
-      return;
-    }
-
-    _updateChargingVisuals();
+    final Vector2 d = Vector2(next.wx - _player.wx, next.wy - _player.wy);
+    return d.length2 < 1e-4 ? Vector2(1.0, 0.0) : d.normalized();
   }
 
   void _updateChargingVisuals() {
     final double ratio = charge01;
     _player.applyChargeSquash(ratio);
-    _chargeIndicator.visible = true;
-    _chargeIndicator.charge01 = ratio;
-    _chargeIndicator.position = _player.groundScreenPos;
+    _chargeIndicator
+      ..visible = true
+      ..charge01 = ratio
+      ..position = _player.groundScreenPos;
 
-    final double distance = IsometricMath.chargeDistance(
+    final double dist = IsometricMath.chargeDistance(
       charge01: ratio,
       minDistance: _minJumpDistance,
       maxDistance: _maxJumpDistance,
     );
     final Vector2 dir = _aimDirection();
-    final double predWx = _player.wx + dir.x * distance;
-    final double predWy = _player.wy + dir.y * distance;
-
-    // Exact same hit-test as actual landing -> 100% consistent visual preview
-    final (_LandingOutcome outcome, bool isPerfect) =
-        _classifyLandingPoint(predWx, predWy);
+    final double px = _player.wx + dir.x * dist;
+    final double py = _player.wy + dir.y * dist;
+    final (_LandingOutcome out, bool perf) = _classifyLandingPoint(px, py);
 
     _trajectoryPreview
       ..visible = true
-      ..showArc = currentPlatformIndex < 2
-      ..isSafeLanding = outcome != _LandingOutcome.gapFall
-      ..isPerfectLanding = outcome == _LandingOutcome.nextPlatform && isPerfect
+      ..showArc = currentPlatformIndex < 2 || showTrajectoryAfterTutorial
+      ..isSafeLanding = out != _LandingOutcome.gapFall
+      ..isPerfectLanding = out == _LandingOutcome.nextPlatform && perf
       ..startWx = _player.wx
       ..startWy = _player.wy
-      ..targetWx = predWx
-      ..targetWy = predWy
-      ..peakHeight = 100.0 + ratio * 65.0;
+      ..targetWx = px
+      ..targetWy = py
+      ..peakHeight = 100.0 + ratio * 75.0;
   }
 
   void _releaseJump() {
     final double ratio = charge01;
     stats.chargeDurationsMs.add((_chargeElapsedSec * 1000).round());
-
-    // Fade out charge sound (65ms) and play jump sound on the exact same frame
     _fadeOutActiveChargeSound();
     _playPooledSfx(_sfxJump, volume: _volJump);
 
     _chargeElapsedSec = 0.0;
     _pendingTapCancel = false;
-    _chargeIndicator.visible = false;
-    _chargeIndicator.charge01 = 0.0;
+    _chargeIndicator
+      ..visible = false
+      ..charge01 = 0.0;
 
-    final double distance = IsometricMath.chargeDistance(
+    final double dist = IsometricMath.chargeDistance(
       charge01: ratio,
       minDistance: _minJumpDistance,
       maxDistance: _maxJumpDistance,
     );
     final Vector2 dir = _aimDirection();
-
     _jumpStartWx = _player.wx;
     _jumpStartWy = _player.wy;
-    _jumpTargetWx = _jumpStartWx + dir.x * distance;
-    _jumpTargetWy = _jumpStartWy + dir.y * distance;
-    _jumpPeakHeight = 100.0 + ratio * 65.0;
+    _jumpTargetWx = _jumpStartWx + dir.x * dist;
+    _jumpTargetWy = _jumpStartWy + dir.y * dist;
+    _jumpPeakHeight = 100.0 + ratio * 75.0;
     _jumpSpinSign = (dir.x - dir.y) >= 0 ? 1.0 : -1.0;
     _jumpElapsed = 0.0;
 
@@ -697,10 +648,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _phase = GamePhase.jumping;
   }
 
-  void _stepJumping(double stepDt) {
-    _jumpElapsed += stepDt;
+  void _stepJumping(double dt) {
+    _jumpElapsed += dt;
     final double t = (_jumpElapsed / _jumpDuration).clamp(0.0, 1.0);
-
     _player.applyJumpPose(
       startWx: _jumpStartWx,
       startWy: _jumpStartWy,
@@ -710,80 +660,64 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       t: t,
       spinSign: _jumpSpinSign,
     );
-
-    // Evaluate landing ONLY on the exact frame the character reaches ground height
     if (t >= 1.0) {
-      _player.wz = 0.0;
-      _player.airRotation = 0.0;
-      _player.airScale = 1.0;
-      _player.syncTransform();
+      _player
+        ..wz = 0.0
+        ..airRotation = 0.0
+        ..airScale = 1.0
+        ..syncTransform();
       _evaluateLanding();
     }
   }
 
-  // =========================================================
-  // Single-Source Landing Classification & Fall/Respawn Flow
-  // =========================================================
+  // ==================== Landing & Fall/Respawn ====================
 
-  (_LandingOutcome outcome, bool isPerfect) _classifyLandingPoint(
-    double px,
-    double py,
-  ) {
+  (_LandingOutcome, bool) _classifyLandingPoint(double px, double py) {
     final PlatformComponent? next = _nextPlatform;
-    if (next != null &&
-        next.containsGroundPoint(px, py, tolerance: _edgeTolerance)) {
+    if (next != null && next.containsGroundPoint(px, py, tolerance: _edgeTolerance)) {
       return (_LandingOutcome.nextPlatform, next.isNearCenter(px, py));
     }
-
-    if (_currentPlatform.containsGroundPoint(
-      px,
-      py,
-      tolerance: _edgeTolerance,
-    )) {
+    if (_currentPlatform.containsGroundPoint(px, py, tolerance: _edgeTolerance)) {
       return (_LandingOutcome.currentPlatform, false);
     }
-
     return (_LandingOutcome.gapFall, false);
   }
 
   void _evaluateLanding() {
-    final (_LandingOutcome outcome, bool isPerfect) =
+    final (_LandingOutcome out, bool isPerfect) =
         _classifyLandingPoint(_player.wx, _player.wy);
 
-    switch (outcome) {
+    switch (out) {
       case _LandingOutcome.nextPlatform:
+        hasCompletedOnboardingHint = true;
+        _consecutiveFalls = 0;
+
         final PlatformComponent next = _nextPlatform!;
         final Vector2 settled = next.clampInsideSafeRim(_player.wx, _player.wy);
-        _player.wx = settled.x;
-        _player.wy = settled.y;
-        _player.syncTransform();
-        _player.triggerLandRebound();
+        _player
+          ..wx = settled.x
+          ..wy = settled.y
+          ..syncTransform()
+          ..triggerLandRebound();
         next.triggerLandBounce();
+        world.add(LandingBurstEffect(
+          screenPosition: _player.groundScreenPos,
+          isPerfect: isPerfect,
+        ));
 
-        world.add(
-          LandingBurstEffect(
-            screenPosition: _player.groundScreenPos,
-            isPerfect: isPerfect,
-          ),
-        );
-
-        // Perfect landing replaces normal land sound (no stacking) + haptic pulse
         if (isPerfect) {
           stats.perfectCount++;
           stats.currentPerfectStreak++;
-          if (stats.currentPerfectStreak > stats.maxPerfectStreak) {
-            stats.maxPerfectStreak = stats.currentPerfectStreak;
-          }
+          stats.maxPerfectStreak =
+              math.max(stats.maxPerfectStreak, stats.currentPerfectStreak);
           perfectCountNotifier.value = stats.perfectCount;
-          _playPooledSfx(_sfxPerfect, volume: _volPerfect);
+          _playPerfectSfxWithComboPitch(stats.currentPerfectStreak);
           HapticFeedback.mediumImpact();
-          world.add(
-            FloatingFeedbackText(
-              startPosition: _player.groundScreenPos + Vector2(0, -76),
-              text: _strings.perfectToast(stats.currentPerfectStreak),
-              color: const Color(0xFFFFA000),
-            ),
-          );
+          world.add(FloatingFeedbackText(
+            startPosition: _player.groundScreenPos + Vector2(0, -78),
+            text: _strings.perfectToast(stats.currentPerfectStreak),
+            color: const Color(0xFFFBBF24),
+          ));
         } else {
           stats.currentPerfectStreak = 0;
           _playPooledSfx(_sfxLand, volume: _volLand);
@@ -794,31 +728,31 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
         progressNotifier.value = currentPlatformIndex;
         onProgressChanged(currentPlatformIndex);
 
-        if (currentPlatformIndex >= totalPlatforms) {
+        if (!isEndless && currentPlatformIndex >= totalPlatforms) {
           _stopwatch.stop();
-          final int finalMs = totalGameplayTimeMs;
-          stats.gameplayTimeMs = finalMs;
-          elapsedMsNotifier.value = finalMs;
+          stats.actualTimeMs = _stopwatch.elapsedMilliseconds;
+          stats.gameplayTimeMs = totalGameplayTimeMs;
+          elapsedMsNotifier.value = stats.gameplayTimeMs;
           _phase = GamePhase.finished;
           _syncTargetPlatformGlow();
-          onCourseCompleted(finalMs);
+          onCourseCompleted(stats.gameplayTimeMs);
           return;
         }
 
         _ensureUpcomingPlatforms();
         _pruneOldPlatforms();
         _syncTargetPlatformGlow();
-
         _enterQuizPhase(isPenaltyReanswer: false);
 
       case _LandingOutcome.currentPlatform:
         stats.currentPerfectStreak = 0;
         final Vector2 settled =
             _currentPlatform.clampInsideSafeRim(_player.wx, _player.wy);
-        _player.wx = settled.x;
-        _player.wy = settled.y;
-        _player.syncTransform();
-        _player.triggerLandRebound();
+        _player
+          ..wx = settled.x
+          ..wy = settled.y
+          ..syncTransform()
+          ..triggerLandRebound();
         _currentPlatform.triggerLandBounce();
         _playPooledSfx(_sfxLand, volume: _volLand * 0.85);
         HapticFeedback.lightImpact();
@@ -835,13 +769,12 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _pressConsumed = false;
     _isDragging = false;
     _pendingTapCancel = false;
-    _chargeIndicator.visible = false;
-    _chargeIndicator.charge01 = 0.0;
+    _chargeIndicator
+      ..visible = false
+      ..charge01 = 0.0;
     _trajectoryPreview.visible = false;
 
-    if (pauseTimerDuringQuiz) {
-      _stopwatch.stop();
-    }
+    if (pauseTimerDuringQuiz) _stopwatch.stop();
     _phase = GamePhase.answeringQuiz;
     _showOverlay(quizOverlayId);
     onTriggerQuiz(currentPlatformIndex, isPenaltyReanswer);
@@ -849,6 +782,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
   void _startFalling() {
     stats.fallCount++;
+    _consecutiveFalls++;
     stats.currentPerfectStreak = 0;
     stats.fallsPerPlatform[currentPlatformIndex] =
         (stats.fallsPerPlatform[currentPlatformIndex] ?? 0) + 1;
@@ -858,8 +792,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _pressConsumed = false;
     _isDragging = false;
     _pendingTapCancel = false;
-    _chargeIndicator.visible = false;
-    _chargeIndicator.charge01 = 0.0;
+    _chargeIndicator
+      ..visible = false
+      ..charge01 = 0.0;
     _trajectoryPreview.visible = false;
 
     _phase = GamePhase.falling;
@@ -867,136 +802,152 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _fallStartWx = _player.wx;
     _fallStartWy = _player.wy;
     _cameraFallDip = 0.0;
-
-    // Play fail sound + heavy haptic immediately when character begins falling
     _playPooledSfx(_sfxFail, volume: _volFail);
     HapticFeedback.heavyImpact();
   }
 
-  void _stepFalling(double stepDt) {
-    _fallElapsed += stepDt;
-    final double t = (_fallElapsed / _fallDuration).clamp(0.0, 1.0);
-    _player.applyFallPose(
-      startWx: _fallStartWx,
-      startWy: _fallStartWy,
-      t: t,
-    );
-    _cameraFallDip = 34.0 * t;
-
-    if (t >= 1.0) {
+  void _stepFalling(double dt) {
+    _fallElapsed += dt;
+    if (_fallElapsed <= _fallDuration) {
+      final double t = (_fallElapsed / _fallDuration).clamp(0.0, 1.0);
+      _player.applyFallPose(startWx: _fallStartWx, startWy: _fallStartWy, t: t);
+      _cameraFallDip = 36.0 * t;
+      return;
+    }
+    if (_fallElapsed >= _fallDuration + _fallBufferPause) {
       _beginRespawnDrop();
     }
   }
 
   void _beginRespawnDrop() {
-    stats.penaltyTimeMs += fallPenaltyMs;
-    elapsedMsNotifier.value = totalGameplayTimeMs;
-
+    addTimePenalty(fallPenaltyMs);
     _cameraFallDip = 0.0;
     _respawnElapsed = 0.0;
     _phase = GamePhase.respawning;
-
-    // Snap camera immediately back to previous platform (no slow float-back)
     _updateCameraTarget(snapImmediately: true);
     _showOverlay(respawnOverlayId);
 
-    world.add(
-      FloatingFeedbackText(
-        startPosition:
-            IsometricMath.worldToScreen(_currentPlatform.wx, _currentPlatform.wy) +
-                Vector2(0, -78),
-        text: _strings.penaltyToast(fallPenaltyMs ~/ 1000),
-        color: const Color(0xFFE91E63),
-      ),
-    );
+    world.add(FloatingFeedbackText(
+      startPosition:
+          IsometricMath.worldToScreen(_currentPlatform.wx, _currentPlatform.wy) +
+              Vector2(0, -78),
+      text: _strings.penaltyToast(fallPenaltyMs ~/ 1000),
+      color: const Color(0xFFFF4D6D),
+    ));
   }
 
-  void _stepRespawning(double stepDt) {
-    _respawnElapsed += stepDt;
+  void _stepRespawning(double dt) {
+    _respawnElapsed += dt;
     final double t = (_respawnElapsed / _respawnDropDuration).clamp(0.0, 1.0);
     final PlatformComponent prev = _currentPlatform;
-
-    _player.applyRespawnPose(
-      targetWx: prev.wx,
-      targetWy: prev.wy,
-      t: t,
-    );
+    _player.applyRespawnPose(targetWx: prev.wx, targetWy: prev.wy, t: t);
 
     if (t >= 1.0) {
-      _player.wx = prev.wx;
-      _player.wy = prev.wy;
-      _player.wz = 0.0;
-      _player.syncTransform();
-      _player.triggerLandRebound();
+      _player
+        ..wx = prev.wx
+        ..wy = prev.wy
+        ..wz = 0.0
+        ..syncTransform()
+        ..triggerLandRebound();
       prev.triggerLandBounce();
       _playPooledSfx(_sfxLand, volume: _volLand * 0.85);
       HapticFeedback.lightImpact();
-
       _hideOverlay(respawnOverlayId);
       _enterQuizPhase(isPenaltyReanswer: true);
     }
   }
 
-  // =========================================================
-  // Enlarged Platforms, Difficulty Curve & Multi-Platform Ahead
-  // =========================================================
+  // ==================== Seeded Tiered Spawning & DDA ====================
 
   void _ensureUpcomingPlatforms() {
-    // Keep up to 2 upcoming platforms spawned so player sees current + next + peek of 3rd
-    while (_platforms.last.index < totalPlatforms &&
-        _platforms.last.index < currentPlatformIndex + 2) {
+    while ((isEndless || _platforms.last.index < totalPlatforms) &&
+        _platforms.last.index < currentPlatformIndex + 3) {
       _spawnNextPlatform();
     }
   }
 
   void _syncTargetPlatformGlow() {
-    for (final PlatformComponent p in _platforms) {
-      p.isTarget = p.index == currentPlatformIndex + 1 &&
-          phase != GamePhase.finished;
+    for (final p in _platforms) {
+      p.isTarget = p.index == currentPlatformIndex + 1 && phase != GamePhase.finished;
     }
+  }
+
+  _SpacingTier _pickNextSpacingTier(int nextIndex) {
+    if (nextIndex == 1) return _SpacingTier.near;
+    if (nextIndex == 2) return _SpacingTier.medium;
+
+    // Dynamic difficulty: quietly shorten next gap after 2+ consecutive falls
+    if (_consecutiveFalls >= 2) {
+      return _random.nextDouble() < 0.65 ? _SpacingTier.near : _SpacingTier.medium;
+    }
+
+    final bool forbidFar = _recentTiers.length >= 2 &&
+        _recentTiers.last == _SpacingTier.far &&
+        _recentTiers[_recentTiers.length - 2] == _SpacingTier.far;
+    final _SpacingTier? forbidSame = _recentTiers.length >= 2 &&
+            _recentTiers.last == _recentTiers[_recentTiers.length - 2]
+        ? _recentTiers.last
+        : null;
+
+    for (int i = 0; i < 8; i++) {
+      final double r = _random.nextDouble();
+      final _SpacingTier cand =
+          r < 0.30 ? _SpacingTier.near : (r < 0.76 ? _SpacingTier.medium : _SpacingTier.far);
+      if (forbidFar && cand == _SpacingTier.far) continue;
+      if (forbidSame != null && cand == forbidSame) continue;
+      return cand;
+    }
+    return _SpacingTier.medium;
+  }
+
+  bool _pickNextGoUpRight(int nextIndex) {
+    if (nextIndex == 1) return true;
+    if (_recentUpRight.length >= 2 &&
+        _recentUpRight.last == _recentUpRight[_recentUpRight.length - 2]) {
+      return !_recentUpRight.last;
+    }
+    return _random.nextBool();
   }
 
   void _spawnNextPlatform() {
     final PlatformComponent last = _platforms.last;
-    final int nextIndex = last.index + 1;
-    final bool isFinish = nextIndex >= totalPlatforms;
+    final int nextIdx = last.index + 1;
+    final bool isFinish = !isEndless && nextIdx >= totalPlatforms;
+    final double nextHalf = _platformHalfSizeForIndex(nextIdx, isFinish);
+    final double sumHalf = last.halfSize + nextHalf;
 
-    final double nextHalfSize = _platformHalfSizeForIndex(nextIndex, isFinish);
-    final double avgWidth = last.halfSize + nextHalfSize;
+    final _SpacingTier tier = _pickNextSpacingTier(nextIdx);
+    _recentTiers.add(tier);
+    if (_recentTiers.length > 4) _recentTiers.removeAt(0);
 
-    // Gentle ramp: 1.32x-1.55x on tutorial jumps -> 1.50x-1.88x mid -> 1.60x-1.98x late
-    final double multiplier;
-    if (nextIndex <= 2) {
-      multiplier = 1.32 + _random.nextDouble() * 0.23;
-    } else if (nextIndex <= 4) {
-      multiplier = 1.50 + _random.nextDouble() * 0.36;
-    } else {
-      multiplier = 1.60 + _random.nextDouble() * 0.38;
-    }
+    // Distinct non-overlapping center-to-center spacing tiers (max 328 vs 410 jump = 20% margin)
+    final double gapRatio = switch (tier) {
+      _SpacingTier.near => 0.35 + _random.nextDouble() * 0.25,
+      _SpacingTier.medium => 0.85 + _random.nextDouble() * 0.35,
+      _SpacingTier.far => 1.45 + _random.nextDouble() * 0.40,
+    };
+    final double spacing = (sumHalf + sumHalf * gapRatio).clamp(sumHalf + 36.0, 328.0);
 
-    final double spacing = (avgWidth * multiplier).clamp(170.0, 268.0);
-    final bool goUpRight = _random.nextBool();
-    final double nextWx = goUpRight ? last.wx + spacing : last.wx;
-    final double nextWy = goUpRight ? last.wy : last.wy + spacing;
+    final bool goUpRight = _pickNextGoUpRight(nextIdx);
+    _recentUpRight.add(goUpRight);
+    if (_recentUpRight.length > 4) _recentUpRight.removeAt(0);
 
-    final PlatformComponent platform = _createPlatform(
-      index: nextIndex,
-      wx: nextWx,
-      wy: nextWy,
-      halfSizeOverride: nextHalfSize,
+    final PlatformComponent p = _createPlatform(
+      index: nextIdx,
+      wx: goUpRight ? last.wx + spacing : last.wx,
+      wy: goUpRight ? last.wy : last.wy + spacing,
+      halfSizeOverride: nextHalf,
       isFinish: isFinish,
     );
-    _platforms.add(platform);
-    world.add(platform);
+    _platforms.add(p);
+    world.add(p);
   }
 
   double _platformHalfSizeForIndex(int index, bool isFinish) {
-    if (index == 0) return 70.0; // Generous start block
-    if (isFinish) return 68.0; // Fair finish target
-    if (index <= 2) return 64.0; // ~4x player width for confident start
-    if (index <= 4) return 58.0 + _random.nextDouble() * 6.0;
-    // Occasional slightly smaller challenge block, never < 2.5x player width
-    return _random.nextDouble() < 0.35 ? 48.0 : 56.0;
+    if (index == 0) return 68.0;
+    if (isFinish) return 66.0;
+    if (index <= 2) return 62.0;
+    return 47.0 + _random.nextDouble() * 14.0; // Always > 2.5x player width
   }
 
   PlatformComponent _createPlatform({
@@ -1016,51 +967,96 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void _pruneOldPlatforms() {
-    final List<PlatformComponent> toRemove =
+    final List<PlatformComponent> old =
         _platforms.where((p) => p.index < currentPlatformIndex - 3).toList();
-    for (final p in toRemove) {
+    for (final p in old) {
       p.removeFromParent();
       _platforms.remove(p);
     }
   }
 
   void _updateCameraTarget({bool snapImmediately = false}) {
-    final PlatformComponent current = _currentPlatform;
+    final PlatformComponent cur = _currentPlatform;
     final PlatformComponent? next = _nextPlatform;
-
-    final Vector2 currentPos = IsometricMath.worldToScreen(current.wx, current.wy);
-    // Keep current platform in the lower third and next platform clearly below top HUD
-    final double verticalLead =
-        (size.y > 0 ? size.y * 0.05 : 32.0) / camera.viewfinder.zoom;
+    final double w = size.x > 0 ? size.x : 800.0;
+    final double h = size.y > 0 ? size.y : 640.0;
+    final Vector2 curPos = IsometricMath.worldToScreen(cur.wx, cur.wy);
 
     if (next != null) {
       final Vector2 nextPos = IsometricMath.worldToScreen(next.wx, next.wy);
-      final Vector2 midpoint = (currentPos + nextPos) / 2.0;
-      _cameraTarget = Vector2(
-        midpoint.x,
-        midpoint.y - verticalLead + _cameraFallDip,
-      );
+      final double spanX = (nextPos.x - curPos.x).abs();
+      final double spanY = (nextPos.y - curPos.y).abs();
+      _targetZoom = math
+          .min((w * 0.74) / (spanX + 270.0), (h * 0.56) / (spanY + 260.0))
+          .clamp(0.45, 0.98);
+      final Vector2 mid = (curPos + nextPos) / 2.0;
+      _cameraTarget = Vector2(mid.x, mid.y - (h * 0.045) / _targetZoom + _cameraFallDip);
     } else {
-      _cameraTarget = Vector2(
-        currentPos.x,
-        currentPos.y - verticalLead + _cameraFallDip,
-      );
+      _targetZoom = math.min(w / 860.0, h / 580.0).clamp(0.52, 0.96);
+      _cameraTarget =
+          Vector2(curPos.x, curPos.y - (h * 0.045) / _targetZoom + _cameraFallDip);
     }
 
     if (snapImmediately) {
+      camera.viewfinder.zoom = _targetZoom;
       camera.moveTo(_cameraTarget.clone());
     }
   }
 
   void _showOverlay(String name) {
-    if (!overlays.isActive(name)) {
-      overlays.add(name);
-    }
+    if (!overlays.isActive(name)) overlays.add(name);
   }
 
   void _hideOverlay(String name) {
-    if (overlays.isActive(name)) {
-      overlays.remove(name);
+    if (overlays.isActive(name)) overlays.remove(name);
+  }
+}
+
+class _DarkParallaxBackdrop extends Component with HasGameReference<JumpLearnGame> {
+  final List<({double nx, double ny, double r, double d, double a})> _specks = [];
+
+  @override
+  Future<void> onLoad() async {
+    await super.onLoad();
+    final math.Random rng = math.Random(42);
+    for (int i = 0; i < 24; i++) {
+      _specks.add((
+        nx: rng.nextDouble(),
+        ny: rng.nextDouble(),
+        r: 1.0 + rng.nextDouble() * 1.6,
+        d: 0.04 + rng.nextDouble() * 0.08,
+        a: 0.08 + rng.nextDouble() * 0.14,
+      ));
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final double w = game.size.x;
+    final double h = game.size.y;
+    if (w <= 0 || h <= 0) return;
+
+    final Rect rect = Rect.fromLTWH(0, 0, w, h);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(0.0, -0.08),
+          radius: 0.85,
+          colors: [Color(0xFF171C28), Color(0xFF0E1119), Color(0xFF0B0D12)],
+          stops: [0.0, 0.55, 1.0],
+        ).createShader(rect),
+    );
+
+    final Vector2 cam = game.camera.viewfinder.position;
+    for (final s in _specks) {
+      final double x = ((s.nx * w - cam.x * s.d) % w + w) % w;
+      final double y = ((s.ny * h - cam.y * s.d) % h + h) % h;
+      canvas.drawCircle(
+        Offset(x, y),
+        s.r,
+        Paint()..color = const Color(0xFFCBD5E1).withValues(alpha: s.a),
+      );
     }
   }
 }

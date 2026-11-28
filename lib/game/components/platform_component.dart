@@ -11,25 +11,24 @@ class PlatformComponent extends PositionComponent {
   final double blockHeight;
   final bool isFinish;
 
-  /// Highlights the active jump target with a soft rim glow and clearer center dot.
   bool isTarget = false;
-
   double _bounceOffset = 0.0;
   double _bounceVelocity = 0.0;
   double _glowPhase = 0.0;
 
-  // Unified neutral minimalist palette (high contrast against #F2F3F7 background)
-  static const Color _topColor = Color(0xFFFFFFFF);
-  static const Color _leftColor = Color(0xFFE1E5ED);
-  static const Color _rightColor = Color(0xFFC6CCD8);
-  static const Color _accentPink = Color(0xFFE91E63);
-  static const Color _finishGold = Color(0xFFFFB300);
+  // Unified global top-left lighting on dark #0B0D12 backdrop
+  static const Color _topColor = Color(0xFFF3F6FB);
+  static const Color _leftColor = Color(0xFF8C9AB0); // Lit side
+  static const Color _rightColor = Color(0xFF4F5B70); // Shadow side
+  static const Color _ambientGlow = Color(0xFF60A5FA);
+  static const Color _accentPink = Color(0xFFF43F8E);
+  static const Color _finishGold = Color(0xFFFBBF24);
 
   PlatformComponent({
     required this.index,
     required this.wx,
     required this.wy,
-    this.halfSize = 62.0,
+    this.halfSize = 60.0,
     this.blockHeight = 44.0,
     this.isFinish = false,
   }) : super(
@@ -37,32 +36,26 @@ class PlatformComponent extends PositionComponent {
           priority: IsometricMath.depthPriority(wx, wy),
         );
 
-  /// Exact isometric diamond hit test in ground-plane screen coordinates.
-  /// [tolerance] > 1.0 grants subtle edge fairness (e.g., 1.06 = +6%).
+  /// Exact isometric diamond hit test in ground-plane screen space.
   bool containsGroundPoint(double px, double py, {double tolerance = 1.06}) {
-    final Vector2 pointScreen = IsometricMath.worldToScreen(px, py, 0.0);
-    final Vector2 centerScreen = IsometricMath.worldToScreen(wx, wy, 0.0);
-
+    final Vector2 p = IsometricMath.worldToScreen(px, py, 0.0);
+    final Vector2 c = IsometricMath.worldToScreen(wx, wy, 0.0);
     final double halfW = 2.0 * halfSize * IsometricMath.cos30 * tolerance;
     final double halfH = halfSize * tolerance;
-
-    final double dx = (pointScreen.x - centerScreen.x).abs() / halfW;
-    final double dy = (pointScreen.y - centerScreen.y).abs() / halfH;
-    return dx + dy <= 1.0;
+    return ((p.x - c.x).abs() / halfW) + ((p.y - c.y).abs() / halfH) <= 1.0;
   }
 
-  /// Checks whether the landing point falls near the center bullseye dot.
   bool isNearCenter(double px, double py) {
     final double dist = math.sqrt((px - wx) * (px - wx) + (py - wy) * (py - wy));
     return dist <= halfSize * 0.28;
   }
 
-  /// Gently settles barely-safe rim landings inward so the pawn never floats over air.
   Vector2 clampInsideSafeRim(double px, double py) {
-    final double safeLimit = halfSize * 0.86;
-    final double clampedWx = wx + (px - wx).clamp(-safeLimit, safeLimit);
-    final double clampedWy = wy + (py - wy).clamp(-safeLimit, safeLimit);
-    return Vector2(clampedWx, clampedWy);
+    final double limit = halfSize * 0.86;
+    return Vector2(
+      wx + (px - wx).clamp(-limit, limit),
+      wy + (py - wy).clamp(-limit, limit),
+    );
   }
 
   void triggerLandBounce() {
@@ -73,15 +66,10 @@ class PlatformComponent extends PositionComponent {
   @override
   void update(double dt) {
     super.update(dt);
-    if (isTarget) {
-      _glowPhase += dt * 3.0;
-    }
+    if (isTarget) _glowPhase += dt * 3.0;
 
     if (_bounceOffset.abs() > 0.05 || _bounceVelocity.abs() > 0.05) {
-      const double stiffness = 190.0;
-      const double damping = 15.0;
-      final double force =
-          -stiffness * _bounceOffset - damping * _bounceVelocity;
+      final double force = -190.0 * _bounceOffset - 15.0 * _bounceVelocity;
       _bounceVelocity += force * dt;
       _bounceOffset += _bounceVelocity * dt;
       position = IsometricMath.worldToScreen(wx, wy, -_bounceOffset);
@@ -96,36 +84,32 @@ class PlatformComponent extends PositionComponent {
   void render(Canvas canvas) {
     final double dx = 2.0 * halfSize * IsometricMath.cos30;
     final double dy = halfSize;
-
     final Offset top = Offset(0, -dy);
     final Offset right = Offset(dx, 0);
     final Offset bottom = Offset(0, dy);
     final Offset left = Offset(-dx, 0);
 
-    // 1. Soft two-layer ambient drop shadow for clean 3D depth on neutral background
-    final Path outerShadow = Path()
-      ..moveTo(top.dx, top.dy + blockHeight + 13)
-      ..lineTo(right.dx + 10, right.dy + blockHeight + 13)
-      ..lineTo(bottom.dx, bottom.dy + blockHeight + 16)
-      ..lineTo(left.dx - 7, left.dy + blockHeight + 13)
-      ..close();
-    canvas.drawPath(
-      outerShadow,
-      Paint()..color = const Color(0xFF1F2937).withValues(alpha: 0.06),
+    // 1. Soft floating under-glow (replaces dark shadow on dark background)
+    final Color glowTint =
+        isFinish ? _finishGold : (isTarget ? _accentPink : _ambientGlow);
+    final Rect glowRect = Rect.fromCenter(
+      center: Offset(0, blockHeight + 12),
+      width: dx * 2.15,
+      height: dy * 2.15,
+    );
+    canvas.drawOval(
+      glowRect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            glowTint.withValues(alpha: isTarget ? 0.24 : 0.14),
+            glowTint.withValues(alpha: 0.0),
+          ],
+          stops: const [0.15, 1.0],
+        ).createShader(glowRect),
     );
 
-    final Path innerShadow = Path()
-      ..moveTo(top.dx, top.dy + blockHeight + 6)
-      ..lineTo(right.dx + 5, right.dy + blockHeight + 6)
-      ..lineTo(bottom.dx, bottom.dy + blockHeight + 8)
-      ..lineTo(left.dx - 3, left.dy + blockHeight + 6)
-      ..close();
-    canvas.drawPath(
-      innerShadow,
-      Paint()..color = const Color(0xFF1F2937).withValues(alpha: 0.08),
-    );
-
-    // 2. Left face (cool light gray)
+    // 2. Left lit face & right shadow face
     final Path leftFace = Path()
       ..moveTo(left.dx, left.dy)
       ..lineTo(bottom.dx, bottom.dy)
@@ -134,7 +118,6 @@ class PlatformComponent extends PositionComponent {
       ..close();
     canvas.drawPath(leftFace, Paint()..color = _leftColor);
 
-    // 3. Right face (darker cool gray for crisp directional lighting)
     final Path rightFace = Path()
       ..moveTo(bottom.dx, bottom.dy)
       ..lineTo(right.dx, right.dy)
@@ -143,16 +126,15 @@ class PlatformComponent extends PositionComponent {
       ..close();
     canvas.drawPath(rightFace, Paint()..color = _rightColor);
 
-    // Subtle vertical corner highlight between left and right faces
     canvas.drawLine(
       bottom,
       Offset(bottom.dx, bottom.dy + blockHeight),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.45)
+        ..color = Colors.white.withValues(alpha: 0.22)
         ..strokeWidth = 1.0,
     );
 
-    // 4. Top pure-white diamond face
+    // 3. Bright top diamond face + ultra-thin top-left highlight edge
     final Path topFace = Path()
       ..moveTo(top.dx, top.dy)
       ..lineTo(right.dx, right.dy)
@@ -161,63 +143,68 @@ class PlatformComponent extends PositionComponent {
       ..close();
     canvas.drawPath(topFace, Paint()..color = _topColor);
 
-    // Crisp rim outline; target platform gets a gentle breathing pink/gold accent glow
+    canvas.drawLine(
+      left,
+      top,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.92)
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawLine(
+      top,
+      right,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.72)
+        ..strokeWidth = 1.1,
+    );
+
     if (isTarget) {
-      final double pulse = 0.22 + 0.14 * (0.5 + 0.5 * math.sin(_glowPhase));
-      final Color glowColor = isFinish ? _finishGold : _accentPink;
+      final double pulse = 0.28 + 0.18 * (0.5 + 0.5 * math.sin(_glowPhase));
       canvas.drawPath(
         topFace,
         Paint()
-          ..color = glowColor.withValues(alpha: pulse)
+          ..color = (isFinish ? _finishGold : _accentPink).withValues(alpha: pulse)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6,
-      );
-    } else {
-      canvas.drawPath(
-        topFace,
-        Paint()
-          ..color = const Color(0xFFD5DAE4)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1,
+          ..strokeWidth = 2.4,
       );
     }
 
-    // 5. Center bullseye dot (clearer on target / finish platforms, no #1/#2 numbers)
+    // 4. Center bullseye dot (no #1/#2 numbers)
     if (isFinish) {
       canvas.drawOval(
         Rect.fromCenter(center: Offset.zero, width: 46, height: 24),
         Paint()
-          ..color = _finishGold.withValues(alpha: isTarget ? 0.9 : 0.55)
+          ..color = _finishGold.withValues(alpha: isTarget ? 0.95 : 0.65)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3.0,
       );
       canvas.drawOval(
         Rect.fromCenter(center: Offset.zero, width: 16, height: 8.5),
-        Paint()..color = _finishGold.withValues(alpha: 0.85),
+        Paint()..color = _finishGold.withValues(alpha: 0.9),
       );
     } else if (isTarget) {
       canvas.drawOval(
         Rect.fromCenter(center: Offset.zero, width: 26, height: 13.5),
-        Paint()..color = _accentPink.withValues(alpha: 0.14),
+        Paint()..color = _accentPink.withValues(alpha: 0.16),
       );
       canvas.drawOval(
         Rect.fromCenter(center: Offset.zero, width: 12, height: 6.5),
-        Paint()..color = _accentPink.withValues(alpha: 0.72),
+        Paint()..color = _accentPink.withValues(alpha: 0.80),
       );
     } else {
       canvas.drawOval(
         Rect.fromCenter(center: Offset.zero, width: 11, height: 6),
-        Paint()..color = const Color(0xFFB5BCC9).withValues(alpha: 0.65),
+        Paint()..color = const Color(0xFF94A3B8).withValues(alpha: 0.70),
       );
     }
 
-    // 6. Keep only "START" on platform 0 (all numeric labels removed)
+    // 5. Keep only START label on platform 0
     if (index == 0) {
-      final TextPainter textPainter = TextPainter(
+      final TextPainter tp = TextPainter(
         text: const TextSpan(
           text: 'START',
           style: TextStyle(
-            color: Color(0xFF7B8494),
+            color: Color(0xFF64748B),
             fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.2,
@@ -225,11 +212,7 @@ class PlatformComponent extends PositionComponent {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-
-      textPainter.paint(
-        canvas,
-        Offset(-textPainter.width / 2, dy * 0.45 - textPainter.height / 2),
-      );
+      tp.paint(canvas, Offset(-tp.width / 2, dy * 0.45 - tp.height / 2));
     }
   }
 }
