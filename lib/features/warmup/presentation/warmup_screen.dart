@@ -1,9 +1,8 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
-
 import '../data/warmup_mock_data.dart';
 import 'flashcard_deck.dart';
+import 'countdown_banner.dart';
 
 class WarmupScreen extends StatefulWidget {
   const WarmupScreen({super.key});
@@ -21,24 +20,30 @@ class _WarmupScreenState extends State<WarmupScreen> {
 
   bool isPaused = false;
 
+  int flashcardResetKey = 0;
+
+  void startTimer() {
+  timer?.cancel();
+
+  timer = Timer.periodic(
+    const Duration(seconds: 1),
+    (timer) {
+      if (!isPaused && remainingSeconds > 0) {
+        setState(() {
+          remainingSeconds--;
+        });
+      } else if (remainingSeconds <= 0) {
+        showTimeUpDialog();
+      }
+    },
+  );
+}
+
   @override
   void initState() {
     super.initState();
-
     stopwatch.start();
-
-    timer = Timer.periodic(
-      const Duration(seconds: 1),
-      (timer) {
-        if (!isPaused && remainingSeconds > 0) {
-          setState(() {
-            remainingSeconds--;
-          });
-        } else if (remainingSeconds <= 0) {
-          showTimeUpDialog();
-        }
-      },
-    );
+    startTimer();
   }
 
   @override
@@ -75,8 +80,9 @@ class _WarmupScreenState extends State<WarmupScreen> {
       builder: (context) {
         return AlertDialog(
           title: const Text("Time's Up!"),
-          content: const Text(
-            'Warm-up phase ended.',
+          content: Text(
+            'Study Time Used: 3:00\n\n'
+            'The 3-minute warm-up session has ended.',
           ),
           actions: [
             TextButton(
@@ -94,24 +100,14 @@ class _WarmupScreenState extends State<WarmupScreen> {
                 setState(() {
                   remainingSeconds = 180;
                   isPaused = false;
+                  flashcardResetKey++;
                 });
 
                 stopwatch
                   ..reset()
                   ..start();
-
-                timer = Timer.periodic(
-                  const Duration(seconds: 1),
-                  (timer) {
-                    if (!isPaused && remainingSeconds > 0) {
-                      setState(() {
-                        remainingSeconds--;
-                      });
-                    } else if (remainingSeconds <= 0) {
-                      showTimeUpDialog();
-                    }
-                  },
-                );
+                
+                startTimer();
               },
               child: const Text('Study Again'),
             ),
@@ -135,7 +131,9 @@ class _WarmupScreenState extends State<WarmupScreen> {
         return AlertDialog(
           title: const Text('Warm-Up Complete'),
           content: Text(
-            'Study Time Used: $studyTime',
+            'Study Time Used: $studyTime\n'
+            'Time Remaining: $formattedTime\n\n'
+            'You finished early!',
           ),
           actions: [
             TextButton(
@@ -176,6 +174,12 @@ class _WarmupScreenState extends State<WarmupScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            Navigator.pop(context);
+          },
+        ),
         title: const Text('Warm-Up Phase'),
       ),
       body: SingleChildScrollView(
@@ -183,21 +187,27 @@ class _WarmupScreenState extends State<WarmupScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                margin: const EdgeInsets.only(bottom: 20),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  formattedTime,
-                  style: const TextStyle(
-                    fontSize: 40,
-                    fontWeight: FontWeight.bold,
-                  ),
+              CountdownBanner(
+                time: formattedTime,
+              ),
+
+              Text(
+                'Time Remaining',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade700,
                 ),
               ),
+
+              SizedBox(
+                width: 300,
+                child: LinearProgressIndicator(
+                  value: remainingSeconds / 180,
+                ),
+              ),
+
+              const SizedBox(height: 20),
 
               const Text(
                 '📚 Summary Notes',
@@ -208,13 +218,19 @@ class _WarmupScreenState extends State<WarmupScreen> {
               ),
 
               Container(
+                height: 180,
                 margin: const EdgeInsets.all(16),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   border: Border.all(),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Text(summaryNotes),
+                child: const SingleChildScrollView(
+                  child: const Text(
+                    summaryNotes,
+                    textAlign: TextAlign.left,
+                  ),
+                ),
               ),
 
               const SizedBox(height: 20),
@@ -229,14 +245,19 @@ class _WarmupScreenState extends State<WarmupScreen> {
 
               const SizedBox(height: 10),
 
-              const FlashcardDeck(),
+              FlashcardDeck(
+                key: ValueKey(flashcardResetKey),
+              ),
 
               const SizedBox(height: 20),
 
-              ElevatedButton(
-                onPressed: showWarmupCompleteDialog,
-                child: const Text("I'm Ready"),
-              ),
+              SizedBox(
+                width: 250,
+                child: ElevatedButton(
+                  onPressed: showWarmupCompleteDialog,
+                  child: const Text("I'm Ready"),
+                ),
+              )
             ],
           ),
         ),
