@@ -12,6 +12,10 @@ import '../widgets/dev_placeholder_screen.dart';
 // import '../../features/leaderboard/presentation/result_screen.dart';
 // import '../../features/leaderboard/presentation/leaderboard_screen.dart';
 
+//member 7
+import '../../features/leaderboard/presentation/result_screen.dart';
+import '../../features/leaderboard/presentation/leaderboard_screen.dart';
+
 class AppRoutes {
   static const login = '/login';
   static const lobby = '/lobby';
@@ -130,22 +134,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      // 6. 完赛结算页 (成员 7)
+      // 6. Result Screen (Member 7)
       GoRoute(
         path: AppRoutes.result,
         builder: (context, state) {
           final session = ref.read(gameSessionProvider);
-          return DevPlaceholderScreen(
-            ownerLabel: '成员 7',
-            screenName: '完赛结算页',
-            details:
-                '复习耗时: ${session.warmupTimeMs ~/ 1000}s\n'
-                '游戏耗时: ${session.gameplayTimeMs ~/ 1000}s\n'
-                '总完成时间: ${session.totalTimeMs ~/ 1000}s',
-            nextButtonText: '查看时间排行榜',
-            onSimulateNext: () => context.go(AppRoutes.leaderboard),
-            secondaryButtonText: '返回大厅再来一局',
-            onSecondaryAction: () {
+
+          return ResultScreen(
+            warmupTimeMs: session.warmupTimeMs,
+            gameplayTimeMs: session.gameplayTimeMs,
+
+            discipline: session.discipline,
+            topicId: session.topicId,
+            difficulty: session.difficulty,
+            mode: session.isMultiplayer ? 'Multiplayer' : 'Solo',
+
+            onViewLeaderboard: () {
+              context.go(AppRoutes.leaderboard);
+            },
+
+            onReturnToLobby: () {
               ref.read(gameSessionProvider.notifier).reset();
               context.go(AppRoutes.lobby);
             },
@@ -153,19 +161,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      // 7. 时间排行榜 (成员 7)
+      // 7. Time-Based Leaderboard (Member 7)
       GoRoute(
         path: AppRoutes.leaderboard,
         builder: (context, state) {
-          return DevPlaceholderScreen(
-            ownerLabel: '成员 7',
-            screenName: '时间排行榜 (Total Time ASC)',
-            nextButtonText: '返回主大厅',
-            onSimulateNext: () {
-              ref.read(gameSessionProvider.notifier).reset();
-              context.go(AppRoutes.lobby);
-            },
-          );
+          return const LeaderboardScreen();
         },
       ),
     ],
