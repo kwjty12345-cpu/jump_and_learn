@@ -58,15 +58,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _createdUser = user;
       }
 
-      final profile = FirebaseFirestore.instance.collection('users').doc(user.uid);
+      final currentUser = user;
+      await currentUser.updateDisplayName(name);
+
+      final profile =
+          FirebaseFirestore.instance.collection('users').doc(currentUser.uid);
       await FirebaseFirestore.instance.runTransaction((transaction) async {
         final existing = await transaction.get(profile);
         if (existing.exists) return;
 
         transaction.set(profile, {
           'displayName': name,
-          'email': user!.email ?? email,
+          'email': currentUser.email ?? email,
           'major': major,
+          'role': 'student',
           'createdAt': FieldValue.serverTimestamp(),
         });
       });

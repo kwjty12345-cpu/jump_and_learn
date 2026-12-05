@@ -1,8 +1,10 @@
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'subject_selector.dart';
+import '../../../core/models/app_models.dart';
+import '../providers/lobby_provider.dart';
 import 'difficulty_sheet.dart';
+import 'subject_selector.dart';
 
 typedef LobbyConfigCallback = void Function({
   required String discipline,
@@ -11,7 +13,7 @@ typedef LobbyConfigCallback = void Function({
   required bool isMultiplayer,
 });
 
-class LobbyScreen extends StatefulWidget {
+class LobbyScreen extends ConsumerStatefulWidget {
   final LobbyConfigCallback onStartGame;
   final VoidCallback onLeaderboardTap;
 
@@ -22,39 +24,43 @@ class LobbyScreen extends StatefulWidget {
   });
 
   @override
-  State<LobbyScreen> createState() => _LobbyScreenState();
+  ConsumerState<LobbyScreen> createState() => _LobbyScreenState();
 }
 
-class _LobbyScreenState extends State<LobbyScreen> {
-  String selectedDiscipline = 'Computer Science';
-  String selectedTopicId = 'cs_algo_01';
-  String selectedDifficulty = 'medium';
+class _LobbyScreenState extends ConsumerState<LobbyScreen> {
+  String _selectedDiscipline = '';
+  String _selectedTopicId = '';
+  String _selectedDifficulty = 'medium';
 
   static const Color pink = Color(0xFFF06292);
   static const Color darkPink = Color(0xFFDB3975);
 
-  void changeDiscipline(String discipline) {
-    final topics = LobbyCatalog.disciplines
-        .firstWhere((item) => item.name == discipline)
-        .topics;
-
+  void _changeDiscipline(String discipline, List<TopicModel> topics) {
+    final matching = topics.where((t) => t.discipline == discipline).toList();
     setState(() {
-      selectedDiscipline = discipline;
-      selectedTopicId = topics.first.id;
+      _selectedDiscipline = discipline;
+      _selectedTopicId = matching.isNotEmpty ? matching.first.id : '';
     });
   }
 
-  void startGame(bool isMultiplayer) {
+  void _startGame({
+    required bool isMultiplayer,
+    required String discipline,
+    required String topicId,
+  }) {
+    if (topicId.isEmpty) return;
     widget.onStartGame(
-      discipline: selectedDiscipline,
-      topicId: selectedTopicId,
-      difficulty: selectedDifficulty,
+      discipline: discipline,
+      topicId: topicId,
+      difficulty: _selectedDifficulty,
       isMultiplayer: isMultiplayer,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final topicsAsync = ref.watch(approvedTopicsProvider);
+
     return Scaffold(
       backgroundColor: const Color(0xFFFFF8FA),
       body: SafeArea(
@@ -115,9 +121,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 32),
-
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(24),
@@ -156,67 +160,113 @@ class _LobbyScreenState extends State<LobbyScreen> {
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 30),
-
-                  SubjectSelector(
-                    selectedDiscipline: selectedDiscipline,
-                    selectedTopicId: selectedTopicId,
-                    onDisciplineChanged: changeDiscipline,
-                    onTopicChanged: (topicId) {
-                      setState(() {
-                        selectedTopicId = topicId;
-                      });
-                    },
-                  ),
-
-                  const SizedBox(height: 28),
-
-                  DifficultySheet(
-                    selectedDifficulty: selectedDifficulty,
-                    onDifficultyChanged: (difficulty) {
-                      setState(() {
-                        selectedDifficulty = difficulty;
-                      });
-                    },
-                  ),
-
-                  const SizedBox(height: 30),
-
-                  const Text(
-                    'Choose your game mode',
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
+                  topicsAsync.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 48),
+                      child: Center(child: CircularProgressIndicator()),
                     ),
-                  ),
-
-                  const SizedBox(height: 14),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _ModeButton(
-                          title: 'Solo',
-                          subtitle: 'Play on your own',
-                          icon: Icons.person,
-                          onTap: () => startGame(false),
-                        ),
+                    error: (error, _) => Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _ModeButton(
-                          title: 'Multiplayer',
-                          subtitle: 'Compete with friends',
-                          icon: Icons.groups,
-                          onTap: () => startGame(true),
-                        ),
+                      child: Text(
+                        'Failed to load topics: $error',
+                        style: TextStyle(color: Colors.red.shade700),
                       ),
-                    ],
-                  ),
+                    ),
+                    data: (topics) {
+                      final disciplines =
+                          topics.map((t) => t.discipline).toSet().toList()
+                            ..sort();
+                      final activeDiscipline =
+                          disciplines.contains(_selectedDiscipline)
+                              ? _selectedDiscipline
+                              : (disciplines.isNotEmpty
+                                  ? disciplines.first
+                                  : '');
+                      final filtered = topics
+                          .where((t) => t.discipline == activeDiscipline)
+                          .toList();
+                      final activeTopicId =
+                          filtered.any((t) => t.id == _selectedTopicId)
+                              ? _selectedTopicId
+                              : (filtered.isNotEmpty ? filtered.first.id : '');
+                      final canStart = activeTopicId.isNotEmpty;
 
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SubjectSelector(
+                            topics: topics,
+                            selectedDiscipline: activeDiscipline,
+                            selectedTopicId: activeTopicId,
+                            onDisciplineChanged: (d) =>
+                                _changeDiscipline(d, topics),
+                            onTopicChanged: (topicId) {
+                              setState(() {
+                                _selectedDiscipline = activeDiscipline;
+                                _selectedTopicId = topicId;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 28),
+                          DifficultySheet(
+                            selectedDifficulty: _selectedDifficulty,
+                            onDifficultyChanged: (difficulty) {
+                              setState(() {
+                                _selectedDifficulty = difficulty.toLowerCase();
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 30),
+                          const Text(
+                            'Choose your game mode',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ModeButton(
+                                  title: 'Solo',
+                                  subtitle: 'Play on your own',
+                                  icon: Icons.person,
+                                  enabled: canStart,
+                                  onTap: () => _startGame(
+                                    isMultiplayer: false,
+                                    discipline: activeDiscipline,
+                                    topicId: activeTopicId,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: _ModeButton(
+                                  title: 'Multiplayer',
+                                  subtitle: 'Compete with friends',
+                                  icon: Icons.groups,
+                                  enabled: canStart,
+                                  onTap: () => _startGame(
+                                    isMultiplayer: true,
+                                    discipline: activeDiscipline,
+                                    topicId: activeTopicId,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                   const SizedBox(height: 24),
-
                   Center(
                     child: TextButton.icon(
                       onPressed: widget.onLeaderboardTap,
@@ -227,9 +277,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 12),
-
                   const Center(
                     child: Text(
                       'Choose wisely and enjoy the game!',
@@ -253,59 +301,64 @@ class _ModeButton extends StatelessWidget {
   final String title;
   final String subtitle;
   final IconData icon;
+  final bool enabled;
   final VoidCallback onTap;
 
   const _ModeButton({
     required this.title,
     required this.subtitle,
     required this.icon,
+    required this.enabled,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: Material(
+        color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 20,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: const Color(0xFFF8BBD0),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 20,
             ),
-          ),
-          child: Column(
-            children: [
-              Icon(
-                icon,
-                size: 34,
-                color: const Color(0xFFF06292),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: const Color(0xFFF8BBD0),
               ),
-              const SizedBox(height: 10),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  icon,
+                  size: 34,
+                  color: const Color(0xFFF06292),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Colors.black54,
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.black54,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

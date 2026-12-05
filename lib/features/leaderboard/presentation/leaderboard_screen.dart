@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,7 +37,7 @@ class _LeaderboardScreenState
     required ValueChanged<String?> onChanged,
   }) {
     return DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
@@ -100,6 +99,7 @@ class _LeaderboardScreenState
                     'Computer Science',
                     'Business',
                     'Engineering',
+                    'Mathematics',
                   ],
                   onChanged: (value) {
                     setState(() {
@@ -228,8 +228,8 @@ class _LeaderboardScreenState
 
                         subtitle: Text(
                           '${result.discipline} • '
-                          '${result.difficulty} • '
-                          '${result.mode}',
+                          '${result.difficulty.toUpperCase()} • '
+                          '${result.mode.toUpperCase()}',
                         ),
 
                         // Completion time
