@@ -406,7 +406,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     if (_isMuted || !_availableAudioFiles.contains(file)) return;
     final AudioPool? pool = _sfxPools[file];
     if (pool != null) {
-      pool.start(volume: volume).catchError((_) => () {});
+      pool.start(volume: volume).then<void>((_) {}, onError: (_) {});
       return;
     }
     FlameAudio.play(file, volume: volume).catchError((_) => AudioPlayer());

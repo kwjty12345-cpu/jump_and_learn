@@ -7,12 +7,17 @@ class QuizOverlayDialog extends StatefulWidget {
   final VoidCallback onQuizCompleted;
   final VoidCallback? onReviveFailed;
 
+  /// 玩家每次选择答案时触发（参数：是否答对）。
+  /// 普通检查点和惩罚重答都会触发，可用 [isPenaltyReanswer] 在外部区分。
+  final ValueChanged<bool>? onAnswerSubmitted;
+
   const QuizOverlayDialog({
     super.key,
     required this.questions,
     this.isPenaltyReanswer = false,
     required this.onQuizCompleted,
     this.onReviveFailed,
+    this.onAnswerSubmitted,
   });
 
   @override
@@ -31,11 +36,13 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog> {
   void _onSelectOption(int index) {
     if (_hasSubmitted) return;
 
+    final isCorrect = index == _currentQuestion.correctIndex;
     setState(() {
       _selectedIndex = index;
       _hasSubmitted = true;
-      _isCorrect = index == _currentQuestion.correctIndex;
+      _isCorrect = isCorrect;
     });
+    widget.onAnswerSubmitted?.call(isCorrect);
   }
 
   void _onActionPressed() {

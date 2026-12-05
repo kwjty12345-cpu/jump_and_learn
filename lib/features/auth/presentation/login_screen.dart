@@ -42,8 +42,8 @@ class _LoginScreenState extends State<LoginScreen> {
         email: email,
         password: password,
       );
-
-      if (mounted) context.go('/lobby');
+      // Do not hardcode context.go('/lobby') here.
+      // app_router.dart listens to auth + role and redirects to /lobby, /teacher, or /admin.
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
 
@@ -114,13 +114,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Sign in to your student account.',
+                            'Sign in as a Student, Teacher, or Admin.',
                             style: TextStyle(color: Color(0xFF645862)),
                           ),
                           const SizedBox(height: 28),
                           TextField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
                             decoration: _fieldDecoration(
                               'Email',
                               Icons.email_outlined,
@@ -130,6 +131,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           TextField(
                             controller: _passwordController,
                             obscureText: true,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) {
+                              if (!_isSigningIn) _signIn();
+                            },
                             decoration: _fieldDecoration(
                               'Password',
                               Icons.lock_outline,
@@ -137,18 +142,20 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 24),
                           FilledButton(
-  onPressed: _isSigningIn ? null : _signIn,
-  style: FilledButton.styleFrom(
-    minimumSize: const Size(0, 48),
-    backgroundColor: plum,
-    foregroundColor: Colors.white,
-  ),
-  child: Text(_isSigningIn ? 'Signing in…' : 'Sign in'),
-),
-TextButton(
-  onPressed: _isSigningIn ? null : () => context.go('/register'),
-  child: const Text('Create a student account'),
-),
+                            onPressed: _isSigningIn ? null : _signIn,
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              backgroundColor: plum,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: Text(_isSigningIn ? 'Signing in…' : 'Sign in'),
+                          ),
+                          TextButton(
+                            onPressed: _isSigningIn
+                                ? null
+                                : () => context.go('/register'),
+                            child: const Text('Create a student account'),
+                          ),
                           if (_errorMessage != null) ...[
                             const SizedBox(height: 10),
                             Text(

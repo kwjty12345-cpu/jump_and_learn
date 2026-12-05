@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:jump_and_learn/core/models/app_models.dart';
-import 'package:jump_and_learn/features/quiz/quiz_repository.dart';
+import 'package:jump_and_learn/features/quiz/data/quiz_repository.dart';
 
 final quizRepositoryProvider = Provider<QuizRepository>((ref) {
   return QuizRepository();

@@ -1,9 +1,10 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../data/game_result_model.dart';
+import '../../../core/models/app_models.dart';
+import '../../../core/providers/game_session_provider.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../providers/leaderboard_provider.dart';
 
 class ResultScreen extends ConsumerStatefulWidget {
@@ -64,27 +65,33 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   // Save game result to Firestore
   Future<void> _saveResult() async {
     final user = FirebaseAuth.instance.currentUser;
-
     if (user == null) {
       throw Exception('User is not logged in.');
     }
 
-    final result = GameResult(
+    final profile = ref.read(currentUserProfileProvider).value;
+    final session = ref.read(gameSessionProvider);
+    final resolvedName = (profile?.displayName.trim().isNotEmpty == true)
+        ? profile!.displayName.trim()
+        : (user.displayName?.trim().isNotEmpty == true
+            ? user.displayName!.trim()
+            : (user.email?.split('@').first ?? 'Player'));
+
+    final entry = LeaderboardEntry(
       uid: user.uid,
-      displayName: user.displayName ?? 'Player',
+      displayName: resolvedName,
       discipline: widget.discipline,
       topicId: widget.topicId,
-      difficulty: widget.difficulty,
-      mode: widget.mode,
+      difficulty: widget.difficulty.toLowerCase(),
+      mode: widget.mode.toLowerCase(),
       warmupTimeMs: widget.warmupTimeMs,
       gameplayTimeMs: widget.gameplayTimeMs,
+      falls: session.falls,
+      accuracy: session.accuracy,
     );
 
-    final repository = ref.read(
-      leaderboardRepositoryProvider,
-    );
-
-    await repository.saveResult(result);
+    final repository = ref.read(leaderboardRepositoryProvider);
+    await repository.saveResult(entry);
   }
 
   // Retry saving
