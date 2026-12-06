@@ -36,7 +36,7 @@ class OpponentGhost extends PositionComponent {
   })  : fallbackOrigin = fallbackOrigin ?? Vector2(180, 420),
         fallbackIsoStep = fallbackIsoStep ?? Vector2(88, -44),
         super(
-          size: Vector2(44, 62),
+          size: Vector2(48, 66),
           anchor: Anchor.bottomCenter,
           priority: priority,
         );
@@ -116,66 +116,119 @@ class OpponentGhost extends PositionComponent {
 
     final isRespawning = player.isRespawning;
     final hasFinished = player.hasFinished;
-    final baseColor = isRespawning
-        ? const Color(0xFFFF7043)
-        : (hasFinished ? const Color(0xFF43A047) : ghostColor);
-    final pulse = 0.55 + 0.2 * math.sin(_bobClock * 5.0);
-    final alpha = player.connected ? (isRespawning ? pulse : 0.68) : 0.28;
-    final outlineAlpha = (alpha + 0.15).clamp(0.0, 1.0);
+    final isOffline = !player.connected;
+    final isJumping = _jumpElapsed < jumpDuration;
+
+    final baseColor = isOffline
+        ? const Color(0xFF78909C)
+        : (isRespawning
+            ? const Color(0xFFFF7043)
+            : (hasFinished ? const Color(0xFF43A047) : ghostColor));
+
+    final pulse = 0.55 + 0.22 * math.sin(_bobClock * 5.5);
+    final alpha = isOffline ? 0.34 : (isRespawning ? pulse : 0.72);
+    final outlineAlpha = (alpha + 0.18).clamp(0.0, 1.0);
 
     final centerX = size.x / 2;
     final bottomY = size.y;
 
-    final shadowPaint = Paint()
-      ..color = baseColor.withValues(alpha: alpha * 0.35)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    // 1. Soft radial platform aura & shadow
+    final auraPaint = Paint()
+      ..color = baseColor.withValues(alpha: alpha * 0.42)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(centerX, bottomY - 2),
-        width: 30,
-        height: 10,
+        center: Offset(centerX, bottomY - 3),
+        width: isJumping ? 24 : 34,
+        height: isJumping ? 8 : 12,
       ),
-      shadowPaint,
+      auraPaint,
     );
 
-    if (isRespawning) {
-      final ringRadius = 18 + (math.sin(_bobClock * 8) * 4);
+    // 2. Respawn expanding pulse ring
+    if (isRespawning && !isOffline) {
+      final ringWave = (_bobClock * 1.4) % 1.0;
+      final ringRadius = 14 + (ringWave * 14);
+      final ringOpacity = (1.0 - ringWave) * 0.85;
       final ringPaint = Paint()
-        ..color = const Color(0xFFFF7043).withValues(alpha: 0.75)
+        ..color = const Color(0xFFFF7043).withValues(alpha: ringOpacity)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5;
+        ..strokeWidth = 2.4;
       canvas.drawOval(
         Rect.fromCenter(
           center: Offset(centerX, bottomY - 4),
-          width: ringRadius * 2.1,
-          height: ringRadius * 0.9,
+          width: ringRadius * 2.2,
+          height: ringRadius * 0.92,
         ),
         ringPaint,
       );
     }
 
+    // 3. Pawn silhouette with jump squash/stretch & forward hop tilt
+    canvas.save();
+    canvas.translate(centerX, bottomY - 4);
+    if (isJumping) {
+      final jumpT = (_jumpElapsed / jumpDuration).clamp(0.0, 1.0);
+      final stretch = 1.0 + 0.14 * math.sin(jumpT * math.pi);
+      final tiltDir = _targetPos.x >= _startPos.x ? 1.0 : -1.0;
+      canvas.rotate(tiltDir * 0.12 * math.sin(jumpT * math.pi));
+      canvas.scale(1.0 / math.sqrt(stretch), stretch);
+    }
+    canvas.translate(-centerX, -(bottomY - 4));
+
     final bodyPaint = Paint()..color = baseColor.withValues(alpha: alpha);
+    final innerGlowPaint = Paint()
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: alpha * 0.26);
     final outlinePaint = Paint()
       ..color = const Color(0xFFFFFFFF).withValues(alpha: outlineAlpha)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.8;
 
     final bodyPath = Path()
-      ..moveTo(centerX - 13, bottomY - 6)
-      ..quadraticBezierTo(centerX - 11, bottomY - 34, centerX, bottomY - 38)
-      ..quadraticBezierTo(centerX + 11, bottomY - 34, centerX + 13, bottomY - 6)
+      ..moveTo(centerX - 14, bottomY - 6)
+      ..quadraticBezierTo(centerX - 11.5, bottomY - 35, centerX, bottomY - 40)
+      ..quadraticBezierTo(centerX + 11.5, bottomY - 35, centerX + 14, bottomY - 6)
       ..close();
 
     canvas.drawPath(bodyPath, bodyPaint);
+    canvas.drawPath(bodyPath, innerGlowPaint);
     canvas.drawPath(bodyPath, outlinePaint);
 
-    final headCenter = Offset(centerX, bottomY - 46);
-    canvas.drawCircle(headCenter, 10.5, bodyPaint);
-    canvas.drawCircle(headCenter, 10.5, outlinePaint);
+    // Collar ring between body & head
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(centerX, bottomY - 38),
+          width: 16,
+          height: 4.5,
+        ),
+        const Radius.circular(3),
+      ),
+      outlinePaint,
+    );
 
-    final badgeText = isRespawning
-        ? '${player.displayName} · Respawning'
-        : (hasFinished ? '${player.displayName} ★' : player.displayName);
+    // Ghost head
+    final headCenter = Offset(centerX, bottomY - 48);
+    canvas.drawCircle(headCenter, 11.0, bodyPaint);
+    canvas.drawCircle(headCenter, 11.0, innerGlowPaint);
+    canvas.drawCircle(headCenter, 11.0, outlinePaint);
+
+    // Subtle translucent visor/eyes facing isometric forward-right
+    final eyePaint = Paint()
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: outlineAlpha);
+    canvas.drawCircle(Offset(centerX + 2.5, bottomY - 49), 1.6, eyePaint);
+    canvas.drawCircle(Offset(centerX + 6.5, bottomY - 48), 1.6, eyePaint);
+
+    canvas.restore();
+
+    // 4. Floating name & status pill above the ghost
+    final badgeText = isOffline
+        ? '${player.displayName} \u00B7 Offline'
+        : (isRespawning
+            ? '${player.displayName} \u00B7 Respawning'
+            : (hasFinished
+                ? '${player.displayName} \u2605'
+                : player.displayName));
 
     final textPainter = TextPainter(
       text: TextSpan(
@@ -183,32 +236,41 @@ class OpponentGhost extends PositionComponent {
         style: const TextStyle(
           color: Color(0xFFFFFFFF),
           fontSize: 10,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.2,
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: 130);
+    )..layout(maxWidth: 145);
 
-    final pillWidth = textPainter.width + 12;
+    final pillWidth = textPainter.width + 14;
     final pillHeight = textPainter.height + 6;
+    const pillCenterY = -6.0;
     final pillRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
-        center: Offset(centerX, bottomY - 66),
+        center: Offset(centerX, pillCenterY),
         width: pillWidth,
         height: pillHeight,
       ),
-      const Radius.circular(8),
+      const Radius.circular(9),
     );
 
     canvas.drawRRect(
       pillRect,
-      Paint()..color = baseColor.withValues(alpha: 0.85),
+      Paint()..color = const Color(0xFF10141F).withValues(alpha: 0.82),
+    );
+    canvas.drawRRect(
+      pillRect,
+      Paint()
+        ..color = baseColor.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
     );
     textPainter.paint(
       canvas,
       Offset(
         centerX - textPainter.width / 2,
-        (bottomY - 66) - textPainter.height / 2,
+        pillCenterY - textPainter.height / 2,
       ),
     );
   }
