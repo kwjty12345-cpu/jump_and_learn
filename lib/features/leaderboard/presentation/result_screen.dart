@@ -65,17 +65,20 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   // Save game result to Firestore
   Future<void> _saveResult() async {
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
       throw Exception('User is not logged in.');
     }
 
     final profile = ref.read(currentUserProfileProvider).value;
     final session = ref.read(gameSessionProvider);
-    final resolvedName = (profile?.displayName.trim().isNotEmpty == true)
-        ? profile!.displayName.trim()
-        : (user.displayName?.trim().isNotEmpty == true
-            ? user.displayName!.trim()
-            : (user.email?.split('@').first ?? 'Player'));
+
+    final resolvedName =
+        (profile?.displayName.trim().isNotEmpty == true)
+            ? profile!.displayName.trim()
+            : (user.displayName?.trim().isNotEmpty == true
+                ? user.displayName!.trim()
+                : (user.email?.split('@').first ?? 'Player'));
 
     final entry = LeaderboardEntry(
       uid: user.uid,
@@ -110,6 +113,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   }) {
     return Card(
       elevation: isTotal ? 4 : 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Row(
@@ -138,6 +144,56 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // Build game statistics card
+  Widget buildStatCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Expanded(
+      child: Card(
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: 22,
+            horizontal: 10,
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 34,
+                color: color,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -202,12 +258,22 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Get game session statistics
+    final session = ref.watch(gameSessionProvider);
+
+    // Support accuracy stored as either 0.0-1.0 or 0-100.
+    final rawAccuracy = session.accuracy;
+    final accuracyPercentage = rawAccuracy <= 1
+        ? rawAccuracy * 100
+        : rawAccuracy;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Game Results'),
         centerTitle: true,
         automaticallyImplyLeading: false,
       ),
+
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -215,6 +281,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
           children: [
             const SizedBox(height: 20),
 
+            // Trophy icon
             const Icon(
               Icons.emoji_events,
               size: 80,
@@ -223,6 +290,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
             const SizedBox(height: 12),
 
+            // Congratulations
             const Text(
               'Congratulations!',
               textAlign: TextAlign.center,
@@ -242,6 +310,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
             const SizedBox(height: 30),
 
+            // Discipline and difficulty
             Text(
               '${widget.discipline} • ${widget.difficulty}',
               textAlign: TextAlign.center,
@@ -275,6 +344,40 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               time: formatTime(totalTimeMs),
               icon: Icons.timer,
               isTotal: true,
+            ),
+
+            const SizedBox(height: 24),
+
+            // Game statistics heading
+            const Text(
+              'Game Statistics',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Accuracy and Falls cards
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildStatCard(
+                  title: 'Accuracy',
+                  value:
+                      '${accuracyPercentage.toStringAsFixed(1)}%',
+                  icon: Icons.track_changes,
+                  color: Colors.blue,
+                ),
+
+                buildStatCard(
+                  title: 'Falls',
+                  value: session.falls.toString(),
+                  icon: Icons.trending_down,
+                  color: Colors.orange,
+                ),
+              ],
             ),
 
             const SizedBox(height: 24),
