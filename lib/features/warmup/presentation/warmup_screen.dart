@@ -185,106 +185,215 @@ class _WarmupScreenState extends ConsumerState<WarmupScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final topicAsync = ref.watch(warmupTopicProvider(widget.topicId));
-    final topic = topicAsync.value;
-    final notesText =
+  Widget buildStudySection({
+  required String notesText,
+  required Widget flashcardDeck,
+  required bool isMobile,
+}) {
+  final notesSection = Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        '📚 Summary Notes',
+        style: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+        ),
+      ),
+      const SizedBox(height: 12),
+      Container(
+        height: isMobile ? 250 : 350,
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: const Color(0xFF242424),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: const Color(0xFF424242),
+          ),
+        ),
+        child: SingleChildScrollView(
+          child: Text(
+            notesText,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              height: 1.6,
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  final flashcardSection = Column(
+    children: [
+      const Text(
+        '🧠 Flashcards',
+        style: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+        ),
+      ),
+      const SizedBox(height: 12),
+      flashcardDeck,
+    ],
+  );
+
+  if (isMobile) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      notesSection,
+      const SizedBox(height: 24),
+      flashcardSection,
+    ],
+  );
+}
+
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        flex: 2,
+        child: notesSection,
+      ),
+      const SizedBox(width: 24),
+      Expanded(
+        flex: 3,
+        child: flashcardSection,
+      ),
+    ],
+  );
+}
+
+@override
+Widget build(BuildContext context) {
+  final topicAsync = ref.watch(warmupTopicProvider(widget.topicId));
+  final topic = topicAsync.value;
+
+  final notesText =
       (topic != null && topic.summaryMarkdown.isNotEmpty)
           ? topic.summaryMarkdown
           : 'No summary notes available for this topic yet.';
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: widget.onQuit,
-            ),
-            title: Text(topic?.title.isNotEmpty == true ? topic!.title : 'Warm-Up Phase'),
+  return Stack(
+    fit: StackFit.expand,
+    children: [
+      Scaffold(
+        backgroundColor: const Color(0xFF121212),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF121212),
+          foregroundColor: Colors.white,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: widget.onQuit,
           ),
-          body: topicAsync.isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        CountdownBanner(time: formattedTime),
-                        Text(
-                          'Time Remaining',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade700,
+          title: Text(
+            topic?.title.isNotEmpty == true
+                ? topic!.title
+                : 'Warm-Up Phase',
+          ),
+        ),
+        body: topicAsync.isLoading
+            ? const Center(
+                child: CircularProgressIndicator(),
+              )
+            : SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 1200,
+                      ),
+                      child: Column(
+                        children: [
+                          CountdownBanner(
+                            time: formattedTime,
                           ),
-                        ),
-                        SizedBox(
-                          width: 300,
-                          child: LinearProgressIndicator(
-                            value: remainingSeconds / _initialSeconds,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        const Text(
-                          '📚 Summary Notes',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Container(
-                          height: 180,
-                          width: double.infinity,
-                          margin: const EdgeInsets.all(16),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            border: Border.all(),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: SingleChildScrollView(
-                            child: Text(
-                              notesText,
-                              textAlign: TextAlign.left,
+
+                          Text(
+                            'Time Remaining',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white70,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 20),
-                        const Text(
-                          '🧠 Flashcards',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
+
+                          const SizedBox(height: 8),
+
+                          SizedBox(
+                            width: 300,
+                            child: LinearProgressIndicator(
+                              value:
+                                  remainingSeconds / _initialSeconds,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        // 等下一批更新 flashcard_deck.dart 后，把 topic?.flashcards 传进去
-                        FlashcardDeck(
-                          key: ValueKey(flashcardResetKey),
-                          flashcards: topic?.flashcards ?? const [],
-                        ),
-                        const SizedBox(height: 20),
-                        SizedBox(
-                          width: 250,
-                          child: ElevatedButton(
-                            onPressed: showWarmupCompleteDialog,
-                            child: const Text("I'm Ready"),
+
+                          const SizedBox(height: 24),
+
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final isMobile = constraints.maxWidth < 700;
+
+                              return buildStudySection(
+                                notesText: notesText,
+                                isMobile: isMobile,
+                                flashcardDeck: FlashcardDeck(
+                                  key: ValueKey(flashcardResetKey),
+                                  flashcards: topic?.flashcards ?? const [],
+                                ),
+                              );
+                            },
                           ),
-                        ),
-                      ],
+
+                          const SizedBox(height: 24),
+
+                          SizedBox(
+                            width: 250,
+                            child: ElevatedButton(
+                              style:
+                                  ElevatedButton.styleFrom(
+                                backgroundColor:
+                                    Colors.red.shade700,
+                                foregroundColor:
+                                    Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                              ),
+                              onPressed:
+                                  showWarmupCompleteDialog,
+                              child: const Text(
+                                "I'm Ready",
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-        ),
-        if (widget.roomCode != null && _lockedMultiplayerWarmupMs != null)
-          WarmupSyncOverlay(
-            roomCode: widget.roomCode!,
-            myWarmupTimeMs: _lockedMultiplayerWarmupMs!,
-            onStartGameplay: () => widget.onComplete(_lockedMultiplayerWarmupMs!),
+              ),
+      ),
+
+      if (widget.roomCode != null &&
+          _lockedMultiplayerWarmupMs != null)
+        WarmupSyncOverlay(
+          roomCode: widget.roomCode!,
+          myWarmupTimeMs:
+              _lockedMultiplayerWarmupMs!,
+          onStartGameplay: () => widget.onComplete(
+            _lockedMultiplayerWarmupMs!,
           ),
-      ],
-    );
-  }
+        ),
+    ],
+  );
+}
+
 }
