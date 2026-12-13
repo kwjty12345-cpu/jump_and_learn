@@ -8,6 +8,17 @@ import '../../../core/router/app_router.dart';
 import '../domain/multiplayer_models.dart';
 import '../providers/multiplayer_providers.dart';
 
+class _ArenaColors {
+  static const background = Color(0xFF0B0D12);
+  static const surface = Color(0xFF141824);
+  static const surfaceElevated = Color(0xFF1B2132);
+  static const border = Color(0xFF283149);
+  static const neonPink = Color(0xFFF43F8E);
+  static const electricCyan = Color(0xFF26C6DA);
+  static const emerald = Color(0xFF4ADE80);
+  static const amber = Color(0xFFFBBF24);
+}
+
 class RoomLobbyScreen extends ConsumerStatefulWidget {
   final VoidCallback? onEnterWarmup;
   final VoidCallback? onExitToLobby;
@@ -126,11 +137,19 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          backgroundColor: _ArenaColors.surfaceElevated,
           content: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+              const Icon(
+                Icons.check_circle_rounded,
+                color: _ArenaColors.emerald,
+                size: 18,
+              ),
               const SizedBox(width: 8),
-              Text('Room code $code copied to clipboard'),
+              Text(
+                'Room code $code copied to clipboard',
+                style: const TextStyle(color: Colors.white),
+              ),
             ],
           ),
           behavior: SnackBarBehavior.floating,
@@ -159,7 +178,11 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                   .clearActiveRoom();
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('The room was closed by the host.'),
+                  backgroundColor: _ArenaColors.surfaceElevated,
+                  content: Text(
+                    'The room was closed by the host.',
+                    style: TextStyle(color: Colors.white),
+                  ),
                   behavior: SnackBarBehavior.floating,
                 ),
               );
@@ -179,8 +202,38 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     }
 
     return Scaffold(
+      backgroundColor: _ArenaColors.background,
       appBar: AppBar(
-        title: Text(activeCode == null ? 'Multiplayer Room' : 'Room #$activeCode'),
+        backgroundColor: _ArenaColors.surface,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: _ArenaColors.border,
+          ),
+        ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.sports_esports_rounded,
+              size: 20,
+              color: _ArenaColors.neonPink,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              activeCode == null ? 'Multiplayer Arena' : 'Room #$activeCode',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           tooltip: 'Back to Lobby',
@@ -209,9 +262,6 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     MultiplayerIdentity identity,
     MultiplayerActionState actionState,
   ) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -220,36 +270,53 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
           topicId: session.topicId,
           difficulty: session.difficulty,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         if (identity.isGuestFallback) ...[
-          Card(
-            elevation: 0,
-            color: colorScheme.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _ArenaColors.surface,
               borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colorScheme.outlineVariant),
+              border: Border.all(color: _ArenaColors.border),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Icon(Icons.badge_outlined, color: colorScheme.primary),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Player Display Name',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (value) => ref
-                          .read(multiplayerIdentityProvider.notifier)
-                          .setDisplayName(value),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.badge_outlined,
+                  color: _ArenaColors.electricCyan,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _nameController,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
                     ),
+                    decoration: InputDecoration(
+                      labelText: 'Player Display Name',
+                      labelStyle: const TextStyle(color: Colors.white60),
+                      isDense: true,
+                      filled: true,
+                      fillColor: _ArenaColors.background,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: _ArenaColors.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: _ArenaColors.electricCyan,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    onChanged: (value) => ref
+                        .read(multiplayerIdentityProvider.notifier)
+                        .setDisplayName(value),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -258,18 +325,25 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: colorScheme.errorContainer,
+              color: const Color(0xFF3B151E),
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: const Color(0xFFFB7185).withValues(alpha: 0.5),
+              ),
             ),
             child: Row(
               children: [
-                Icon(Icons.error_outline, color: colorScheme.onErrorContainer),
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Color(0xFFFB7185),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     actionState.errorMessage!,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onErrorContainer,
+                    style: const TextStyle(
+                      color: Color(0xFFFFCCD5),
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -283,16 +357,24 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                colorScheme.primaryContainer.withValues(alpha: 0.5),
-                colorScheme.secondaryContainer.withValues(alpha: 0.35),
+                _ArenaColors.neonPink.withValues(alpha: 0.16),
+                _ArenaColors.surface,
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: colorScheme.primary.withValues(alpha: 0.3),
+              color: _ArenaColors.neonPink.withValues(alpha: 0.45),
+              width: 1.3,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: _ArenaColors.neonPink.withValues(alpha: 0.08),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -300,21 +382,23 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.all(9),
                     decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
+                      color: _ArenaColors.neonPink.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(
+                    child: const Icon(
                       Icons.add_circle_outline_rounded,
-                      color: colorScheme.primary,
+                      color: _ArenaColors.neonPink,
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Expanded(
+                  const Expanded(
                     child: Text(
                       'Host a New Race',
-                      style: textTheme.titleMedium?.copyWith(
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -322,10 +406,12 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              Text(
+              const Text(
                 'Generate a 6-digit room code and invite a classmate to race head-to-head on this topic.',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13.5,
+                  height: 1.4,
                 ),
               ),
               const SizedBox(height: 16),
@@ -339,7 +425,11 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                             .createRoom();
                       },
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  backgroundColor: _ArenaColors.neonPink,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor:
+                      _ArenaColors.neonPink.withValues(alpha: 0.4),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -348,99 +438,133 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.meeting_room_outlined),
-                label: const Text('Create 6-Digit Room'),
+                label: const Text(
+                  'Create 6-Digit Room',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         Row(
           children: [
-            const Expanded(child: Divider()),
+            const Expanded(child: Divider(color: _ArenaColors.border)),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 'OR JOIN EXISTING',
-                style: textTheme.labelMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  letterSpacing: 1.0,
-                  fontWeight: FontWeight.w700,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.5),
+                  fontSize: 11.5,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
-            const Expanded(child: Divider()),
+            const Expanded(child: Divider(color: _ArenaColors.border)),
           ],
         ),
-        const SizedBox(height: 18),
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: _ArenaColors.surface,
             borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: colorScheme.outlineVariant),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.login_rounded, color: colorScheme.primary),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Join by Room Code',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _codeController,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  textAlign: TextAlign.center,
-                  style: textTheme.headlineSmall?.copyWith(
-                    letterSpacing: 10,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: InputDecoration(
-                    hintText: '000000',
-                    counterText: '',
-                    filled: true,
-                    fillColor: colorScheme.surfaceContainerLowest,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onSubmitted: (_) => _submitJoin(),
-                ),
-                const SizedBox(height: 14),
-                OutlinedButton.icon(
-                  onPressed: actionState.isLoading ? null : _submitJoin,
-                  icon: const Icon(Icons.group_add_outlined),
-                  label: const Text('Join Room'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-              ],
+            border: Border.all(
+              color: _ArenaColors.electricCyan.withValues(alpha: 0.35),
             ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: _ArenaColors.electricCyan.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.login_rounded,
+                      color: _ArenaColors.electricCyan,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Text(
+                    'Join by Room Code',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _codeController,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  letterSpacing: 10,
+                  fontWeight: FontWeight.w900,
+                ),
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  hintText: '000000',
+                  hintStyle: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    letterSpacing: 10,
+                  ),
+                  counterText: '',
+                  filled: true,
+                  fillColor: _ArenaColors.background,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: _ArenaColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: _ArenaColors.electricCyan,
+                      width: 1.8,
+                    ),
+                  ),
+                ),
+                onSubmitted: (_) => _submitJoin(),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: actionState.isLoading ? null : _submitJoin,
+                icon: const Icon(Icons.group_add_outlined),
+                label: const Text(
+                  'Join Room',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _ArenaColors.electricCyan,
+                  side: BorderSide(
+                    color: _ArenaColors.electricCyan.withValues(alpha: 0.65),
+                    width: 1.4,
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -460,22 +584,34 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     MultiplayerIdentity identity,
   ) {
     final roomAsync = ref.watch(roomStreamProvider(roomCode));
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     return roomAsync.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(
+          child: CircularProgressIndicator(color: _ArenaColors.neonPink),
+        ),
       ),
       error: (error, _) => Column(
         children: [
-          Icon(Icons.cloud_off, size: 48, color: colorScheme.error),
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: 48,
+            color: Color(0xFFFB7185),
+          ),
           const SizedBox(height: 12),
-          Text('Connection error: $error', textAlign: TextAlign.center),
+          Text(
+            'Connection error: $error',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70),
+          ),
           const SizedBox(height: 16),
           OutlinedButton(
             onPressed: _handleBackToLobby,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: _ArenaColors.border),
+            ),
             child: const Text('Return to Lobby'),
           ),
         ],
@@ -484,7 +620,12 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
         if (room == null) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 48),
-            child: Center(child: Text('Room closed.')),
+            child: Center(
+              child: Text(
+                'Room closed.',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
           );
         }
 
@@ -503,47 +644,49 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
               topicId: room.topicId,
               difficulty: room.difficulty,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    colorScheme.primaryContainer.withValues(alpha: 0.65),
-                    colorScheme.secondaryContainer.withValues(alpha: 0.45),
+                    _ArenaColors.neonPink.withValues(alpha: 0.16),
+                    _ArenaColors.surface,
+                    _ArenaColors.electricCyan.withValues(alpha: 0.12),
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: colorScheme.primary.withValues(alpha: 0.35),
+                  color: _ArenaColors.neonPink.withValues(alpha: 0.45),
                   width: 1.5,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: colorScheme.primary.withValues(alpha: 0.1),
-                    blurRadius: 16,
+                    color: _ArenaColors.neonPink.withValues(alpha: 0.12),
+                    blurRadius: 20,
                     offset: const Offset(0, 6),
                   ),
                 ],
               ),
               child: Column(
                 children: [
-                  Row(
+                  const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
                         Icons.vpn_key_rounded,
-                        size: 16,
-                        color: colorScheme.primary,
+                        size: 15,
+                        color: _ArenaColors.neonPink,
                       ),
-                      const SizedBox(width: 6),
+                      SizedBox(width: 6),
                       Text(
                         'INVITE ROOM CODE',
-                        style: textTheme.labelMedium?.copyWith(
-                          letterSpacing: 1.5,
-                          color: colorScheme.primary,
+                        style: TextStyle(
+                          letterSpacing: 1.6,
+                          color: Color(0xFFFF7EB6),
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -562,29 +705,27 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                             if (i == 3) const SizedBox(width: 10),
                             Container(
                               width: 42,
-                              height: 52,
+                              height: 54,
                               margin: const EdgeInsets.symmetric(horizontal: 3),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: colorScheme.surface,
+                                color: _ArenaColors.background,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: colorScheme.primary.withValues(alpha: 0.35),
+                                  color: i < 3
+                                      ? _ArenaColors.neonPink
+                                          .withValues(alpha: 0.55)
+                                      : _ArenaColors.electricCyan
+                                          .withValues(alpha: 0.55),
                                   width: 1.5,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.05),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
                               ),
                               child: Text(
                                 digits[i],
-                                style: textTheme.headlineSmall?.copyWith(
+                                style: const TextStyle(
+                                  fontSize: 24,
                                   fontWeight: FontWeight.w900,
-                                  color: colorScheme.onSurface,
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -594,15 +735,18 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  FilledButton.tonalIcon(
+                  FilledButton.icon(
                     onPressed: () => _copyRoomCode(room.roomCode),
                     style: FilledButton.styleFrom(
                       backgroundColor: _copiedRecently
-                          ? Colors.green.shade600
-                          : colorScheme.surface.withValues(alpha: 0.9),
-                      foregroundColor: _copiedRecently
-                          ? Colors.white
-                          : colorScheme.primary,
+                          ? const Color(0xFF16A34A)
+                          : _ArenaColors.surfaceElevated,
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: _copiedRecently
+                            ? _ArenaColors.emerald
+                            : _ArenaColors.border,
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
                         vertical: 10,
@@ -619,6 +763,9 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                             : Icons.copy_rounded,
                         key: ValueKey(_copiedRecently),
                         size: 18,
+                        color: _copiedRecently
+                            ? Colors.white
+                            : _ArenaColors.electricCyan,
                       ),
                     ),
                     label: Text(
@@ -626,26 +773,29 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: (room.isFull ? Colors.green : colorScheme.primary)
-                          .withValues(alpha: 0.12),
+                      color: (room.isFull
+                              ? _ArenaColors.emerald
+                              : _ArenaColors.electricCyan)
+                          .withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
                       room.isFull
                           ? '2/2 players joined \u2014 toggle Ready to launch Warm-Up'
                           : 'Waiting for opponent to join (1/2)...',
-                      style: textTheme.bodySmall?.copyWith(
+                      style: TextStyle(
+                        fontSize: 12,
                         color: room.isFull
-                            ? Colors.green.shade800
-                            : colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
+                            ? _ArenaColors.emerald
+                            : _ArenaColors.electricCyan,
+                        fontWeight: FontWeight.w700,
                       ),
                       textAlign: TextAlign.center,
                     ),
@@ -658,6 +808,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
               label: 'Host',
               player: host,
               isCurrentUser: host?.uid == identity.uid,
+              accentColor: _ArenaColors.neonPink,
               isHostSlot: true,
             ),
             const SizedBox(height: 12),
@@ -665,6 +816,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
               label: 'Challenger',
               player: guest,
               isCurrentUser: guest?.uid == identity.uid,
+              accentColor: _ArenaColors.electricCyan,
               isHostSlot: false,
             ),
             const SizedBox(height: 20),
@@ -687,8 +839,10 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                       .read(multiplayerControllerProvider.notifier)
                       .toggleReady(room),
               style: FilledButton.styleFrom(
-                backgroundColor:
-                    isMeReady ? Colors.green.shade600 : colorScheme.primary,
+                backgroundColor: isMeReady
+                    ? const Color(0xFF16A34A)
+                    : _ArenaColors.neonPink,
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -701,7 +855,10 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
               ),
               label: Text(
                 isMeReady ? 'Ready! (Tap to Cancel)' : 'I am Ready',
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                ),
               ),
             ),
             if (isHost && room.allPlayersReady) ...[
@@ -711,8 +868,15 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                     .read(multiplayerControllerProvider.notifier)
                     .startWarmup(room.roomCode),
                 icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Start Warm-Up Now'),
+                label: const Text(
+                  'Start Warm-Up Now',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 style: OutlinedButton.styleFrom(
+                  foregroundColor: _ArenaColors.emerald,
+                  side: BorderSide(
+                    color: _ArenaColors.emerald.withValues(alpha: 0.6),
+                  ),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -728,7 +892,10 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                     .read(multiplayerControllerProvider.notifier)
                     .leaveRoom();
               },
-              icon: const Icon(Icons.exit_to_app_rounded),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white60,
+              ),
+              icon: const Icon(Icons.exit_to_app_rounded, size: 18),
               label: Text(isHost ? 'Close Room' : 'Leave Room'),
             ),
           ],
@@ -745,21 +912,15 @@ class _ReadyCountdownBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
     final progress = ((3 - secondsRemaining) / 3).clamp(0.0, 1.0);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Colors.green.shade600.withValues(alpha: 0.16),
-            Colors.teal.shade500.withValues(alpha: 0.12),
-          ],
-        ),
+        color: _ArenaColors.emerald.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: Colors.green.shade500.withValues(alpha: 0.55),
+          color: _ArenaColors.emerald.withValues(alpha: 0.55),
           width: 1.5,
         ),
       ),
@@ -771,8 +932,8 @@ class _ReadyCountdownBanner extends StatelessWidget {
                 width: 42,
                 height: 42,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.green.shade600,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF16A34A),
                   shape: BoxShape.circle,
                 ),
                 child: AnimatedSwitcher(
@@ -787,8 +948,9 @@ class _ReadyCountdownBanner extends StatelessWidget {
                   child: Text(
                     secondsRemaining > 0 ? '$secondsRemaining' : 'GO',
                     key: ValueKey(secondsRemaining),
-                    style: textTheme.titleMedium?.copyWith(
+                    style: const TextStyle(
                       color: Colors.white,
+                      fontSize: 16,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -803,8 +965,9 @@ class _ReadyCountdownBanner extends StatelessWidget {
                       secondsRemaining > 0
                           ? 'Both players ready!'
                           : 'Launching Warm-Up...',
-                      style: textTheme.titleSmall?.copyWith(
-                        color: Colors.green.shade900,
+                      style: const TextStyle(
+                        color: _ArenaColors.emerald,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -813,16 +976,17 @@ class _ReadyCountdownBanner extends StatelessWidget {
                       secondsRemaining > 0
                           ? 'Entering Warm-Up arena in $secondsRemaining second${secondsRemaining == 1 ? '' : 's'}...'
                           : 'Syncing timers now',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: Colors.green.shade800,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(
+              const Icon(
                 Icons.rocket_launch_rounded,
-                color: Colors.green.shade700,
+                color: _ArenaColors.emerald,
               ),
             ],
           ),
@@ -837,9 +1001,9 @@ class _ReadyCountdownBanner extends StatelessWidget {
                 return LinearProgressIndicator(
                   value: value,
                   minHeight: 6,
-                  backgroundColor: Colors.green.withValues(alpha: 0.18),
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Colors.green.shade600,
+                  backgroundColor: Colors.white.withValues(alpha: 0.12),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    _ArenaColors.emerald,
                   ),
                 );
               },
@@ -864,28 +1028,66 @@ class _MatchConfigBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 8,
       runSpacing: 8,
       children: [
-        Chip(
-          avatar:
-              Icon(Icons.school_outlined, size: 18, color: colorScheme.primary),
-          label: Text(discipline),
+        _ConfigPill(
+          icon: Icons.school_outlined,
+          label: discipline,
+          color: _ArenaColors.neonPink,
         ),
-        Chip(
-          avatar:
-              Icon(Icons.topic_outlined, size: 18, color: colorScheme.primary),
-          label: Text(topicId),
+        _ConfigPill(
+          icon: Icons.topic_outlined,
+          label: topicId,
+          color: _ArenaColors.electricCyan,
         ),
-        Chip(
-          avatar:
-              Icon(Icons.speed_rounded, size: 18, color: colorScheme.primary),
-          label: Text(difficulty.toUpperCase()),
+        _ConfigPill(
+          icon: Icons.speed_rounded,
+          label: difficulty.toUpperCase(),
+          color: _ArenaColors.amber,
         ),
       ],
+    );
+  }
+}
+
+class _ConfigPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  const _ConfigPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: _ArenaColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -894,19 +1096,19 @@ class _PlayerSlotCard extends StatelessWidget {
   final String label;
   final MultiplayerPlayer? player;
   final bool isCurrentUser;
+  final Color accentColor;
   final bool isHostSlot;
 
   const _PlayerSlotCard({
     required this.label,
     required this.player,
     required this.isCurrentUser,
+    required this.accentColor,
     required this.isHostSlot,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final occupied = player != null;
     final isReady = player?.isReady ?? false;
     final isConnected = player?.connected ?? false;
@@ -917,17 +1119,17 @@ class _PlayerSlotCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: occupied
             ? (isReady
-                ? Colors.green.withValues(alpha: 0.08)
-                : colorScheme.surface)
-            : colorScheme.surfaceContainerLowest,
+                ? _ArenaColors.emerald.withValues(alpha: 0.09)
+                : _ArenaColors.surface)
+            : _ArenaColors.surface.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: isReady
-              ? Colors.green.shade400
+              ? _ArenaColors.emerald.withValues(alpha: 0.7)
               : (occupied
-                  ? colorScheme.outlineVariant
-                  : colorScheme.outlineVariant.withValues(alpha: 0.5)),
-          width: isReady ? 1.6 : 1,
+                  ? accentColor.withValues(alpha: 0.45)
+                  : _ArenaColors.border),
+          width: isReady ? 1.6 : 1.1,
         ),
       ),
       child: Row(
@@ -938,19 +1140,15 @@ class _PlayerSlotCard extends StatelessWidget {
               CircleAvatar(
                 radius: 23,
                 backgroundColor: occupied
-                    ? (isReady
-                        ? Colors.green.withValues(alpha: 0.16)
-                        : colorScheme.primaryContainer)
-                    : colorScheme.surfaceContainerHigh,
+                    ? accentColor.withValues(alpha: 0.18)
+                    : _ArenaColors.surfaceElevated,
                 child: Icon(
                   occupied
                       ? (isHostSlot
                           ? Icons.workspace_premium_rounded
                           : Icons.bolt_rounded)
                       : Icons.hourglass_empty_rounded,
-                  color: occupied
-                      ? (isReady ? Colors.green.shade700 : colorScheme.primary)
-                      : colorScheme.outline,
+                  color: occupied ? accentColor : Colors.white38,
                 ),
               ),
               if (occupied)
@@ -962,10 +1160,13 @@ class _PlayerSlotCard extends StatelessWidget {
                     height: 12,
                     decoration: BoxDecoration(
                       color: isConnected
-                          ? Colors.green.shade500
-                          : Colors.orange.shade600,
+                          ? _ArenaColors.emerald
+                          : _ArenaColors.amber,
                       shape: BoxShape.circle,
-                      border: Border.all(color: colorScheme.surface, width: 2),
+                      border: Border.all(
+                        color: _ArenaColors.surface,
+                        width: 2,
+                      ),
                     ),
                   ),
                 ),
@@ -982,11 +1183,10 @@ class _PlayerSlotCard extends StatelessWidget {
                       : 'Waiting for opponent...',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.titleSmall?.copyWith(
+                  style: TextStyle(
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w800,
-                    color: occupied
-                        ? colorScheme.onSurface
-                        : colorScheme.onSurfaceVariant,
+                    color: occupied ? Colors.white : Colors.white54,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -994,12 +1194,13 @@ class _PlayerSlotCard extends StatelessWidget {
                   occupied
                       ? '$label \u00B7 ${isConnected ? 'Online' : 'Reconnecting...'}'
                       : '$label slot open',
-                  style: textTheme.bodySmall?.copyWith(
+                  style: TextStyle(
+                    fontSize: 12,
                     color: occupied && !isConnected
-                        ? Colors.orange.shade800
-                        : colorScheme.onSurfaceVariant,
+                        ? _ArenaColors.amber
+                        : Colors.white60,
                     fontWeight:
-                        occupied && !isConnected ? FontWeight.w600 : null,
+                        occupied && !isConnected ? FontWeight.w700 : null,
                   ),
                 ),
               ],
@@ -1011,26 +1212,27 @@ class _PlayerSlotCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: isReady
-                    ? Colors.green.shade600
-                    : colorScheme.surfaceContainerHighest,
+                    ? const Color(0xFF16A34A)
+                    : _ArenaColors.surfaceElevated,
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isReady ? _ArenaColors.emerald : _ArenaColors.border,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    isReady
-                        ? Icons.check_rounded
-                        : Icons.schedule_rounded,
+                    isReady ? Icons.check_rounded : Icons.schedule_rounded,
                     size: 14,
-                    color: isReady ? Colors.white : colorScheme.onSurfaceVariant,
+                    color: isReady ? Colors.white : Colors.white60,
                   ),
                   const SizedBox(width: 4),
                   Text(
                     isReady ? 'READY' : 'WAITING',
-                    style: textTheme.labelSmall?.copyWith(
-                      color:
-                          isReady ? Colors.white : colorScheme.onSurfaceVariant,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: isReady ? Colors.white : Colors.white70,
                       fontWeight: FontWeight.w800,
                     ),
                   ),

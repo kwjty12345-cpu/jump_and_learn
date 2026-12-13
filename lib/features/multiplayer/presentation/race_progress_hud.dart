@@ -30,13 +30,13 @@ class RaceProgressHud extends ConsumerWidget {
               child: _buildLoadingRow(),
             ),
             error: (_, _) => _buildCardShell(
-              borderColor: Colors.orangeAccent.withValues(alpha: 0.6),
+              borderColor: const Color(0xFFFBBF24).withValues(alpha: 0.65),
               child: _buildOfflineRow(),
             ),
             data: (room) {
               if (room == null) {
                 return _buildCardShell(
-                  borderColor: Colors.orangeAccent.withValues(alpha: 0.6),
+                  borderColor: const Color(0xFFFBBF24).withValues(alpha: 0.65),
                   child: _buildOfflineRow(),
                 );
               }
@@ -47,9 +47,9 @@ class RaceProgressHud extends ConsumerWidget {
 
               return _buildCardShell(
                 borderColor: opponentDisconnected
-                    ? Colors.amberAccent.withValues(alpha: 0.55)
+                    ? const Color(0xFFFBBF24).withValues(alpha: 0.6)
                     : Colors.white.withValues(alpha: 0.15),
-                child: _buildRaceContent(context, room, me, opponent),
+                child: _buildRaceContent(room, me, opponent),
               );
             },
           ),
@@ -65,12 +65,12 @@ class RaceProgressHud extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF141824).withValues(alpha: 0.90),
+        color: const Color(0xFF141824).withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
+            color: Colors.black.withValues(alpha: 0.4),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
@@ -112,13 +112,13 @@ class RaceProgressHud extends ConsumerWidget {
         const Icon(
           Icons.wifi_off_rounded,
           size: 16,
-          color: Colors.orangeAccent,
+          color: Color(0xFFFBBF24),
         ),
         const SizedBox(width: 8),
         Text(
           'ROOM #$roomCode \u00B7 LIVE SYNC INTERRUPTED',
           style: const TextStyle(
-            color: Colors.orangeAccent,
+            color: Color(0xFFFBBF24),
             fontSize: 11.5,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.4,
@@ -154,7 +154,7 @@ class RaceProgressHud extends ConsumerWidget {
       return const _LeadStatus(
         label: 'Photo-finish tie',
         icon: Icons.compare_arrows_rounded,
-        color: Color(0xFF38BDF8),
+        color: Color(0xFF26C6DA),
       );
     }
 
@@ -170,7 +170,7 @@ class RaceProgressHud extends ConsumerWidget {
       return const _LeadStatus(
         label: 'Rival finished! Sprint to goal',
         icon: Icons.local_fire_department_rounded,
-        color: Color(0xFFFB7185),
+        color: Color(0xFFF43F8E),
       );
     }
 
@@ -190,18 +190,17 @@ class RaceProgressHud extends ConsumerWidget {
       return _LeadStatus(
         label: '$behind platform${behind == 1 ? '' : 's'} behind',
         icon: Icons.trending_down_rounded,
-        color: const Color(0xFFFB923C),
+        color: const Color(0xFFFF7043),
       );
     }
     return const _LeadStatus(
       label: 'Tied',
       icon: Icons.compare_arrows_rounded,
-      color: Color(0xFF38BDF8),
+      color: Color(0xFF26C6DA),
     );
   }
 
   Widget _buildRaceContent(
-    BuildContext context,
     MultiplayerRoom room,
     MultiplayerPlayer? me,
     MultiplayerPlayer? opponent,
@@ -294,10 +293,10 @@ class RaceProgressHud extends ConsumerWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.16),
+              color: const Color(0xFFFBBF24).withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: Colors.amberAccent.withValues(alpha: 0.45),
+                color: const Color(0xFFFBBF24).withValues(alpha: 0.45),
               ),
             ),
             child: Row(
@@ -305,7 +304,7 @@ class RaceProgressHud extends ConsumerWidget {
                 const Icon(
                   Icons.wifi_off_rounded,
                   size: 13,
-                  color: Colors.amberAccent,
+                  color: Color(0xFFFBBF24),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -314,7 +313,7 @@ class RaceProgressHud extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Colors.amberAccent,
+                      color: Color(0xFFFBBF24),
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -421,13 +420,13 @@ class _PlayerProgressRow extends StatelessWidget {
               else if (isOffline)
                 const _StatusBadge(
                   text: 'DISCONNECTED',
-                  color: Colors.amberAccent,
+                  color: Color(0xFFFBBF24),
                   icon: Icons.wifi_off_rounded,
                 )
               else if (isRespawning)
                 const _StatusBadge(
                   text: 'RESPAWNING',
-                  color: Color(0xFFFF8A65),
+                  color: Color(0xFFFF7043),
                   icon: Icons.refresh_rounded,
                 ),
               const SizedBox(width: 8),

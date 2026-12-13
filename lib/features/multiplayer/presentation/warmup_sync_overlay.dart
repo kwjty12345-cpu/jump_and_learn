@@ -50,8 +50,6 @@ class _WarmupSyncOverlayState extends ConsumerState<WarmupSyncOverlay> {
   Widget build(BuildContext context) {
     final identity = ref.watch(multiplayerIdentityProvider);
     final roomAsync = ref.watch(roomStreamProvider(widget.roomCode));
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     ref.listen<AsyncValue<MultiplayerRoom?>>(
       roomStreamProvider(widget.roomCode),
@@ -73,111 +71,134 @@ class _WarmupSyncOverlayState extends ConsumerState<WarmupSyncOverlay> {
     final opponentConnected = opponent?.connected ?? true;
     final lockedSeconds = (widget.myWarmupTimeMs / 1000).toStringAsFixed(1);
 
+    const surfaceColor = Color(0xFF141824);
+    const neonPink = Color(0xFFF43F8E);
+    const electricCyan = Color(0xFF26C6DA);
+    const emerald = Color(0xFF4ADE80);
+
     return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+      filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
       child: ColoredBox(
-        color: Colors.black.withValues(alpha: 0.62),
+        color: const Color(0xFF0B0D12).withValues(alpha: 0.78),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 410),
-            child: Card(
-              elevation: 8,
+            child: Container(
               margin: const EdgeInsets.all(24),
-              shape: RoundedRectangleBorder(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: surfaceColor,
                 borderRadius: BorderRadius.circular(24),
-                side: BorderSide(
-                  color: colorScheme.primary.withValues(alpha: 0.25),
+                border: Border.all(
+                  color: neonPink.withValues(alpha: 0.45),
+                  width: 1.4,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: neonPink.withValues(alpha: 0.14),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'ROOM #${widget.roomCode} \u00B7 ARENA SYNC',
-                        style: textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: colorScheme.primary,
-                          letterSpacing: 1.0,
-                        ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: neonPink.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: neonPink.withValues(alpha: 0.45),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: opponentReady
-                          ? Container(
-                              key: const ValueKey('ready_icon'),
-                              width: 54,
-                              height: 54,
-                              decoration: BoxDecoration(
-                                color: Colors.green.withValues(alpha: 0.14),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.rocket_launch_rounded,
-                                color: Colors.green.shade600,
-                                size: 28,
-                              ),
-                            )
-                          : SizedBox(
-                              key: const ValueKey('loading_icon'),
-                              width: 48,
-                              height: 48,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 3.5,
-                                color: colorScheme.primary,
+                    child: Text(
+                      'ROOM #${widget.roomCode} \u00B7 ARENA SYNC',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFFF7EB6),
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: opponentReady
+                        ? Container(
+                            key: const ValueKey('ready_icon'),
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              color: emerald.withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: emerald.withValues(alpha: 0.55),
                               ),
                             ),
+                            child: const Icon(
+                              Icons.rocket_launch_rounded,
+                              color: emerald,
+                              size: 28,
+                            ),
+                          )
+                        : const SizedBox(
+                            key: ValueKey('loading_icon'),
+                            width: 48,
+                            height: 48,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3.5,
+                              color: neonPink,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    opponentReady
+                        ? 'Both ready \u2014 launching arena!'
+                        : 'Waiting for ${opponent?.displayName ?? 'opponent'}...',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      opponentReady
-                          ? 'Both ready \u2014 launching arena!'
-                          : 'Waiting for ${opponent?.displayName ?? 'opponent'}...',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                      textAlign: TextAlign.center,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Both players enter the 2.5D course at the exact same moment.',
+                    style: TextStyle(
+                      color: Colors.white60,
+                      fontSize: 12.5,
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Both players enter the 2.5D course at the exact same moment.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 18),
-                    _SyncStatusTile(
-                      name: '${identity.displayName} (You)',
-                      subtitle: 'Warm-up locked at ${lockedSeconds}s',
-                      isDone: true,
-                      isOffline: false,
-                    ),
-                    const SizedBox(height: 8),
-                    _SyncStatusTile(
-                      name: opponent?.displayName ?? 'Opponent',
-                      subtitle: !opponentConnected
-                          ? 'Connection lost \u2014 waiting to reconnect...'
-                          : (opponentReady
-                              ? 'Warm-up complete!'
-                              : 'Reviewing study notes & flashcards...'),
-                      isDone: opponentReady,
-                      isOffline: !opponentConnected,
-                    ),
-                  ],
-                ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 18),
+                  _SyncStatusTile(
+                    name: '${identity.displayName} (You)',
+                    subtitle: 'Warm-up locked at ${lockedSeconds}s',
+                    accentColor: neonPink,
+                    isDone: true,
+                    isOffline: false,
+                  ),
+                  const SizedBox(height: 8),
+                  _SyncStatusTile(
+                    name: opponent?.displayName ?? 'Opponent',
+                    subtitle: !opponentConnected
+                        ? 'Connection lost \u2014 waiting to reconnect...'
+                        : (opponentReady
+                            ? 'Warm-up complete!'
+                            : 'Reviewing study notes & flashcards...'),
+                    accentColor: electricCyan,
+                    isDone: opponentReady,
+                    isOffline: !opponentConnected,
+                  ),
+                ],
               ),
             ),
           ),
@@ -190,37 +211,39 @@ class _WarmupSyncOverlayState extends ConsumerState<WarmupSyncOverlay> {
 class _SyncStatusTile extends StatelessWidget {
   final String name;
   final String subtitle;
+  final Color accentColor;
   final bool isDone;
   final bool isOffline;
 
   const _SyncStatusTile({
     required this.name,
     required this.subtitle,
+    required this.accentColor,
     required this.isDone,
     required this.isOffline,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    const emerald = Color(0xFF4ADE80);
+    const amber = Color(0xFFFBBF24);
+
+    final borderColor = isOffline
+        ? amber.withValues(alpha: 0.6)
+        : (isDone
+            ? emerald.withValues(alpha: 0.55)
+            : accentColor.withValues(alpha: 0.4));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: isOffline
-            ? Colors.orange.withValues(alpha: 0.1)
+            ? amber.withValues(alpha: 0.1)
             : (isDone
-                ? Colors.green.withValues(alpha: 0.09)
-                : colorScheme.surfaceContainerLow),
+                ? emerald.withValues(alpha: 0.1)
+                : const Color(0xFF1B2132)),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isOffline
-              ? Colors.orange.shade400
-              : (isDone
-                  ? Colors.green.shade400
-                  : colorScheme.outlineVariant),
-        ),
+        border: Border.all(color: borderColor),
       ),
       child: Row(
         children: [
@@ -231,9 +254,7 @@ class _SyncStatusTile extends StatelessWidget {
                     ? Icons.check_circle_rounded
                     : Icons.hourglass_top_rounded),
             size: 20,
-            color: isOffline
-                ? Colors.orange.shade700
-                : (isDone ? Colors.green.shade600 : colorScheme.primary),
+            color: isOffline ? amber : (isDone ? emerald : accentColor),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -244,16 +265,17 @@ class _SyncStatusTile extends StatelessWidget {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelLarge?.copyWith(
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
                   subtitle,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: isOffline
-                        ? Colors.orange.shade800
-                        : colorScheme.onSurfaceVariant,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: isOffline ? amber : Colors.white70,
                   ),
                 ),
               ],

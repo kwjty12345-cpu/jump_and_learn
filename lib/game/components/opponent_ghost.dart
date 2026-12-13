@@ -31,7 +31,7 @@ class OpponentGhost extends PositionComponent {
     Vector2? fallbackIsoStep,
     this.jumpDuration = 0.42,
     this.jumpArcHeight = 54.0,
-    this.ghostColor = const Color(0xFF00ACC1),
+    this.ghostColor = const Color(0xFF26C6DA),
     int priority = 20,
   })  : fallbackOrigin = fallbackOrigin ?? Vector2(180, 420),
         fallbackIsoStep = fallbackIsoStep ?? Vector2(88, -44),
@@ -123,18 +123,17 @@ class OpponentGhost extends PositionComponent {
         ? const Color(0xFF78909C)
         : (isRespawning
             ? const Color(0xFFFF7043)
-            : (hasFinished ? const Color(0xFF43A047) : ghostColor));
+            : (hasFinished ? const Color(0xFF4ADE80) : ghostColor));
 
     final pulse = 0.55 + 0.22 * math.sin(_bobClock * 5.5);
-    final alpha = isOffline ? 0.34 : (isRespawning ? pulse : 0.72);
+    final alpha = isOffline ? 0.34 : (isRespawning ? pulse : 0.74);
     final outlineAlpha = (alpha + 0.18).clamp(0.0, 1.0);
 
     final centerX = size.x / 2;
     final bottomY = size.y;
 
-    // 1. Soft radial platform aura & shadow
     final auraPaint = Paint()
-      ..color = baseColor.withValues(alpha: alpha * 0.42)
+      ..color = baseColor.withValues(alpha: alpha * 0.45)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
     canvas.drawOval(
       Rect.fromCenter(
@@ -145,7 +144,6 @@ class OpponentGhost extends PositionComponent {
       auraPaint,
     );
 
-    // 2. Respawn expanding pulse ring
     if (isRespawning && !isOffline) {
       final ringWave = (_bobClock * 1.4) % 1.0;
       final ringRadius = 14 + (ringWave * 14);
@@ -164,7 +162,6 @@ class OpponentGhost extends PositionComponent {
       );
     }
 
-    // 3. Pawn silhouette with jump squash/stretch & forward hop tilt
     canvas.save();
     canvas.translate(centerX, bottomY - 4);
     if (isJumping) {
@@ -194,7 +191,6 @@ class OpponentGhost extends PositionComponent {
     canvas.drawPath(bodyPath, innerGlowPaint);
     canvas.drawPath(bodyPath, outlinePaint);
 
-    // Collar ring between body & head
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
@@ -207,13 +203,11 @@ class OpponentGhost extends PositionComponent {
       outlinePaint,
     );
 
-    // Ghost head
     final headCenter = Offset(centerX, bottomY - 48);
     canvas.drawCircle(headCenter, 11.0, bodyPaint);
     canvas.drawCircle(headCenter, 11.0, innerGlowPaint);
     canvas.drawCircle(headCenter, 11.0, outlinePaint);
 
-    // Subtle translucent visor/eyes facing isometric forward-right
     final eyePaint = Paint()
       ..color = const Color(0xFFFFFFFF).withValues(alpha: outlineAlpha);
     canvas.drawCircle(Offset(centerX + 2.5, bottomY - 49), 1.6, eyePaint);
@@ -221,7 +215,6 @@ class OpponentGhost extends PositionComponent {
 
     canvas.restore();
 
-    // 4. Floating name & status pill above the ghost
     final badgeText = isOffline
         ? '${player.displayName} \u00B7 Offline'
         : (isRespawning
@@ -257,7 +250,7 @@ class OpponentGhost extends PositionComponent {
 
     canvas.drawRRect(
       pillRect,
-      Paint()..color = const Color(0xFF10141F).withValues(alpha: 0.82),
+      Paint()..color = const Color(0xFF141824).withValues(alpha: 0.88),
     );
     canvas.drawRRect(
       pillRect,
