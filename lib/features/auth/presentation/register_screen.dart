@@ -20,6 +20,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   User? _createdUser;
   bool _saving = false;
+  bool _showPassword = false;
+  bool _showConfirmation = false;
   String? _error;
 
   @override
@@ -61,8 +63,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final currentUser = user;
       await currentUser.updateDisplayName(name);
 
-      final profile =
-          FirebaseFirestore.instance.collection('users').doc(currentUser.uid);
+      final profile = FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser.uid);
       await FirebaseFirestore.instance.runTransaction((transaction) async {
         final existing = await transaction.get(profile);
         if (existing.exists) return;
@@ -91,7 +94,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } on FirebaseException {
       if (!mounted) return;
       setState(() {
-        _error = 'Your account was created, but your profile could not be saved. '
+        _error =
+            'Your account was created, but your profile could not be saved. '
             'Tap Retry profile save.';
       });
     } finally {
@@ -101,14 +105,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const plum = Color(0xFF693850);
+    final colors = Theme.of(context).colorScheme;
     final accountCreated = _createdUser != null;
 
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF30182E), Color(0xFF78435B)],
+            colors: [colors.primaryContainer, colors.secondaryContainer],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -122,7 +126,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: SizedBox(
                   width: double.infinity,
                   child: Card(
-                    color: Colors.white,
+                    color: colors.surface,
+                    elevation: 2,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(28),
                     ),
@@ -130,13 +135,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       padding: const EdgeInsets.all(28),
                       child: Form(
                         key: _formKey,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
                               'Create student account',
                               style: Theme.of(context).textTheme.headlineSmall
-                                  ?.copyWith(color: plum, fontWeight: FontWeight.bold),
+                                  ?.copyWith(
+                                    color: colors.onPrimaryContainer,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                             ),
                             const SizedBox(height: 20),
                             _field('Display name', _name),
@@ -145,14 +154,46 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               _email,
                               enabled: !accountCreated,
                               keyboardType: TextInputType.emailAddress,
+                              validator: (value) {
+                                final email = value?.trim() ?? '';
+                                if (email.isEmpty) return 'Enter your email.';
+                                if (!RegExp(
+                                  r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                                ).hasMatch(email)) {
+                                  return 'Enter a valid email address.';
+                                }
+                                return null;
+                              },
                             ),
                             _field('Programme / Major', _major),
                             if (!accountCreated) ...[
-                              _field('Password', _password, obscure: true),
+                              _field(
+                                'Password',
+                                _password,
+                                obscure: !_showPassword,
+                                suffixIcon: _visibilityToggle(
+                                  'password',
+                                  _showPassword,
+                                  () => setState(
+                                    () => _showPassword = !_showPassword,
+                                  ),
+                                ),
+                                validator: (value) => (value ?? '').length < 6
+                                    ? 'Use at least 6 characters.'
+                                    : null,
+                              ),
                               _field(
                                 'Confirm password',
                                 _confirmPassword,
-                                obscure: true,
+                                obscure: !_showConfirmation,
+                                suffixIcon: _visibilityToggle(
+                                  'password confirmation',
+                                  _showConfirmation,
+                                  () => setState(
+                                    () =>
+                                        _showConfirmation = !_showConfirmation,
+                                  ),
+                                ),
                                 validator: (value) => value == _password.text
                                     ? null
                                     : 'Passwords do not match.',
@@ -167,7 +208,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ),
                             const SizedBox(height: 16),
                             FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: plum),
                               onPressed: _saving ? null : _register,
                               child: Text(
                                 _saving
@@ -178,7 +218,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ),
                             ),
                             TextButton(
-                              onPressed: _saving ? null : () => context.go('/login'),
+                              onPressed: _saving
+                                  ? null
+                                  : () => context.go('/login'),
                               child: const Text('Back to sign in'),
                             ),
                           ],
@@ -195,10 +237,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  Widget _visibilityToggle(String label, bool visible, VoidCallback toggle) {
+    return IconButton(
+      tooltip: visible ? 'Hide $label' : 'Show $label',
+      onPressed: _saving ? null : toggle,
+      icon: Icon(visible ? Icons.visibility_off : Icons.visibility),
+    );
+  }
+
   Widget _field(
     String label,
     TextEditingController controller, {
     bool obscure = false,
+    Widget? suffixIcon,
     bool enabled = true,
     TextInputType? keyboardType,
     String? Function(String?)? validator,
@@ -213,6 +264,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         validator: validator ?? _required,
         decoration: InputDecoration(
           labelText: label,
+          suffixIcon: suffixIcon,
+          filled: true,
+          fillColor: Theme.of(context).colorScheme.surfaceContainer,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
