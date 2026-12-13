@@ -19,9 +19,23 @@ class AdminDashboardScreen extends ConsumerStatefulWidget {
       _AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
+class _AdminDashboardScreenState
+    extends ConsumerState<AdminDashboardScreen> {
   ContentStatus? _filterStatus = ContentStatus.pending;
+
+  String _searchQuery = '';
+  String? _filterDiscipline;
+
+  final TextEditingController _searchController =
+      TextEditingController();
+
   bool _isSeeding = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _runSeeder() async {
     final profile = ref.read(currentUserProfileProvider).value;
@@ -32,16 +46,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Import Demo Seed Data'),
         content: const Text(
-          'Upload demo topics, flashcards, and quiz questions from '
-          'assets/seed_data/seed_data.json as APPROVED?',
+          'Upload demo topics, flashcards, and quiz questions '
+          'from assets/seed_data/seed_data.json as APPROVED?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
+            onPressed: () =>
+                Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () =>
+                Navigator.pop(dialogContext, true),
             child: const Text('Import Now'),
           ),
         ],
@@ -49,21 +65,60 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
 
     if (confirmed != true || !mounted) return;
+
     setState(() => _isSeeding = true);
+
     try {
-      await FirestoreSeeder.uploadSeedData(adminUid: profile.uid);
+      await FirestoreSeeder.uploadSeedData(
+        adminUid: profile.uid,
+      );
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Demo seed data uploaded as APPROVED.')),
+        const SnackBar(
+          content: Text(
+            'Demo seed data uploaded successfully.',
+          ),
+          backgroundColor: Colors.green,
+        ),
       );
     } catch (e) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Seeder failed: $e')),
+        SnackBar(
+          content: Text('Seeder failed: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     } finally {
-      if (mounted) setState(() => _isSeeding = false);
+      if (mounted) {
+        setState(() => _isSeeding = false);
+      }
     }
+  }
+
+  List<TopicModel> _filterTopics(List<TopicModel> topics) {
+    return topics.where((topic) {
+      final matchesStatus = _filterStatus == null ||
+          topic.status == _filterStatus;
+
+      final matchesDiscipline =
+          _filterDiscipline == null ||
+              topic.discipline == _filterDiscipline;
+
+      final query = _searchQuery.toLowerCase().trim();
+
+      final matchesSearch = query.isEmpty ||
+          topic.title.toLowerCase().contains(query) ||
+          topic.discipline.toLowerCase().contains(query) ||
+          topic.difficulty.toLowerCase().contains(query);
+
+      return matchesStatus &&
+          matchesDiscipline &&
+          matchesSearch;
+    }).toList();
   }
 
   @override
@@ -82,7 +137,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                    ),
                   )
                 : const Icon(Icons.cloud_upload_outlined),
           ),
@@ -108,107 +165,276 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: topicsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(
+              child: CircularProgressIndicator(),
+            ),
             error: (e, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text('Failed to load moderation queue:\n$e'),
+                child: Text(
+                  'Failed to load moderation queue:\n$e',
+                ),
               ),
             ),
             data: (allTopics) {
               final pendingCount = allTopics
-                  .where((t) => t.status == ContentStatus.pending)
-                  .length;
-              final approvedCount = allTopics
-                  .where((t) => t.status == ContentStatus.approved)
-                  .length;
-              final rejectedCount = allTopics
-                  .where((t) => t.status == ContentStatus.rejected)
+                  .where(
+                    (t) => t.status == ContentStatus.pending,
+                  )
                   .length;
 
-              final visibleTopics = _filterStatus == null
-                  ? allTopics
-                  : allTopics.where((t) => t.status == _filterStatus).toList();
+              final approvedCount = allTopics
+                  .where(
+                    (t) => t.status == ContentStatus.approved,
+                  )
+                  .length;
+
+              final rejectedCount = allTopics
+                  .where(
+                    (t) => t.status == ContentStatus.rejected,
+                  )
+                  .length;
+
+              final disciplines = allTopics
+                  .map((t) => t.discipline)
+                  .toSet()
+                  .toList()
+                ..sort();
+
+              final visibleTopics = _filterTopics(allTopics);
 
               return ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  // Summary cards
                   Row(
                     children: [
                       _SummaryCard(
                         title: 'Pending',
                         count: pendingCount,
                         color: Colors.orange,
-                        onTap: () => setState(
-                          () => _filterStatus = ContentStatus.pending,
-                        ),
+                        onTap: () {
+                          setState(() {
+                            _filterStatus = ContentStatus.pending;
+                          });
+                        },
                       ),
                       const SizedBox(width: 12),
                       _SummaryCard(
                         title: 'Approved',
                         count: approvedCount,
                         color: Colors.green,
-                        onTap: () => setState(
-                          () => _filterStatus = ContentStatus.approved,
-                        ),
+                        onTap: () {
+                          setState(() {
+                            _filterStatus = ContentStatus.approved;
+                          });
+                        },
                       ),
                       const SizedBox(width: 12),
                       _SummaryCard(
                         title: 'Rejected',
                         count: rejectedCount,
                         color: Colors.red,
-                        onTap: () => setState(
-                          () => _filterStatus = ContentStatus.rejected,
-                        ),
+                        onTap: () {
+                          setState(() {
+                            _filterStatus = ContentStatus.rejected;
+                          });
+                        },
                       ),
                     ],
                   ),
+
+                  const SizedBox(height: 24),
+
+                  // Search bar
+                  const Text(
+                    'Search Materials',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (value) {
+                      setState(() {
+                        _searchQuery = value;
+                      });
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Search topic title...',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                });
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color: Colors.grey.shade300,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color: Colors.grey.shade300,
+                        ),
+                      ),
+                    ),
+                  ),
+
                   const SizedBox(height: 16),
+
+                  // Discipline filter
+                  const Text(
+                    'Filter by Discipline',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  DropdownButtonFormField<String?>(
+                    initialValue: _filterDiscipline,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      prefixIcon: const Icon(Icons.category_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    hint: const Text('All Disciplines'),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('All Disciplines'),
+                      ),
+                      ...disciplines.map(
+                        (discipline) =>
+                            DropdownMenuItem<String?>(
+                          value: discipline,
+                          child: Text(discipline),
+                        ),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      setState(() {
+                        _filterDiscipline = value;
+                      });
+                    },
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // Status filters
+                  const Text(
+                    'Filter by Status',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
                   Wrap(
                     spacing: 8,
                     children: [
-                      ChoiceChip(
-                        label: const Text('Pending'),
-                        selected: _filterStatus == ContentStatus.pending,
-                        onSelected: (_) => setState(
-                          () => _filterStatus = ContentStatus.pending,
-                        ),
+                      _buildStatusChip(
+                        'Pending',
+                        ContentStatus.pending,
                       ),
-                      ChoiceChip(
-                        label: const Text('Approved'),
-                        selected: _filterStatus == ContentStatus.approved,
-                        onSelected: (_) => setState(
-                          () => _filterStatus = ContentStatus.approved,
-                        ),
+                      _buildStatusChip(
+                        'Approved',
+                        ContentStatus.approved,
                       ),
-                      ChoiceChip(
-                        label: const Text('Rejected'),
-                        selected: _filterStatus == ContentStatus.rejected,
-                        onSelected: (_) => setState(
-                          () => _filterStatus = ContentStatus.rejected,
-                        ),
+                      _buildStatusChip(
+                        'Rejected',
+                        ContentStatus.rejected,
                       ),
                       ChoiceChip(
                         label: const Text('All'),
                         selected: _filterStatus == null,
-                        onSelected: (_) => setState(() => _filterStatus = null),
+                        onSelected: (_) {
+                          setState(() {
+                            _filterStatus = null;
+                          });
+                        },
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+
+                  const SizedBox(height: 20),
+
+                  // Results
+                  Row(
+                    mainAxisAlignment:
+                        MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Submitted Materials',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        '${visibleTopics.length} results',
+                        style: const TextStyle(
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 12),
+
                   if (visibleTopics.isEmpty)
                     Container(
                       padding: const EdgeInsets.all(36),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.grey.shade200),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'No materials in this category.',
-                          style: TextStyle(color: Colors.black54),
+                        border: Border.all(
+                          color: Colors.grey.shade200,
                         ),
+                      ),
+                      child: const Column(
+                        children: [
+                          Icon(
+                            Icons.search_off,
+                            size: 42,
+                            color: Colors.grey,
+                          ),
+                          SizedBox(height: 12),
+                          Text(
+                            'No materials found.',
+                            style: TextStyle(
+                              color: Colors.black54,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Try another search or filter.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.black45,
+                            ),
+                          ),
+                        ],
                       ),
                     )
                   else
@@ -218,7 +444,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         onInspect: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => ContentReviewScreen(topic: topic),
+                              builder: (_) =>
+                                  ContentReviewScreen(
+                                topic: topic,
+                              ),
                             ),
                           );
                         },
@@ -232,8 +461,24 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       ),
     );
   }
+
+  Widget _buildStatusChip(
+    String label,
+    ContentStatus status,
+  ) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: _filterStatus == status,
+      onSelected: (_) {
+        setState(() {
+          _filterStatus = status;
+        });
+      },
+    );
+  }
 }
 
+// Summary Card
 class _SummaryCard extends StatelessWidget {
   final String title;
   final int count;
@@ -258,7 +503,9 @@ class _SummaryCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: color.withValues(alpha: 0.35)),
+            border: Border.all(
+              color: color.withValues(alpha: 0.35),
+            ),
           ),
           child: Column(
             children: [
@@ -273,7 +520,10 @@ class _SummaryCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 title,
-                style: const TextStyle(fontSize: 12, color: Colors.black54),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.black54,
+                ),
               ),
             ],
           ),
@@ -283,6 +533,7 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
+// Topic Card
 class _AdminTopicTile extends StatelessWidget {
   final TopicModel topic;
   final VoidCallback onInspect;
@@ -309,20 +560,32 @@ class _AdminTopicTile extends StatelessWidget {
         side: BorderSide(color: Colors.grey.shade200),
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 8,
+        ),
         title: Text(
           topic.title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+          ),
         ),
-        subtitle: Text(
-          '${topic.discipline} • ${topic.difficulty.toUpperCase()} • '
-          '${topic.flashcards.length} flashcards',
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Text(
+            '${topic.discipline} • '
+            '${topic.difficulty.toUpperCase()} • '
+            '${topic.flashcards.length} flashcards',
+          ),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 4,
+              ),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),

@@ -1,9 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_enums.dart';
+import '../../../core/models/app_models.dart';
 import '../../../core/providers/game_session_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../multiplayer/providers/multiplayer_providers.dart';
@@ -28,6 +30,19 @@ class ProfileScreen extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not sign out. Try again.')),
       );
+    }
+  }
+
+  Future<void> _editProfile(BuildContext context, UserProfile profile) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _EditProfileDialog(profile: profile),
+    );
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Profile updated.')));
     }
   }
 
@@ -67,22 +82,27 @@ class ProfileScreen extends ConsumerWidget {
                                 const Text('Could not load your profile.'),
                             data: (profile) {
                               if (profile == null) {
-                                return const Text('Your profile document is missing.');
+                                return const Text(
+                                  'Your profile document is missing.',
+                                );
                               }
 
-                              final (badgeColor, badgeBg) = switch (profile.role) {
+                              final (
+                                badgeColor,
+                                badgeBg,
+                              ) = switch (profile.role) {
                                 UserRole.admin => (
-                                    Colors.deepPurple.shade800,
-                                    Colors.deepPurple.shade50,
-                                  ),
+                                  Colors.deepPurple.shade800,
+                                  Colors.deepPurple.shade50,
+                                ),
                                 UserRole.teacher => (
-                                    Colors.teal.shade800,
-                                    Colors.teal.shade50,
-                                  ),
+                                  Colors.teal.shade800,
+                                  Colors.teal.shade50,
+                                ),
                                 UserRole.student => (
-                                    const Color(0xFFDB3975),
-                                    const Color(0xFFFCE4EC),
-                                  ),
+                                  const Color(0xFFDB3975),
+                                  const Color(0xFFFCE4EC),
+                                ),
                               };
 
                               return Column(
@@ -108,8 +128,9 @@ class ProfileScreen extends ConsumerWidget {
                                         ),
                                         decoration: BoxDecoration(
                                           color: badgeBg,
-                                          borderRadius:
-                                              BorderRadius.circular(20),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
                                         ),
                                         child: Text(
                                           profile.role.name.toUpperCase(),
@@ -128,6 +149,14 @@ class ProfileScreen extends ConsumerWidget {
                                   ),
                                   const SizedBox(height: 4),
                                   Text('Programme: ${profile.major}'),
+                                  const SizedBox(height: 16),
+                                  if (profile.uid == authUser.uid)
+                                    FilledButton.tonalIcon(
+                                      onPressed: () =>
+                                          _editProfile(context, profile),
+                                      icon: const Icon(Icons.edit_outlined),
+                                      label: const Text('Edit profile'),
+                                    ),
                                 ],
                               );
                             },
@@ -145,6 +174,109 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog({required this.profile});
+
+  final UserProfile profile;
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final _formKey = GlobalKey<FormState>();
+  String _displayName = '';
+  String _major = '';
+  bool _saving = false;
+  String? _error;
+
+  String? _required(String? value) =>
+      (value ?? '').trim().isEmpty ? 'This field is required.' : null;
+
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    _formKey.currentState!.save();
+
+    if (FirebaseAuth.instance.currentUser?.uid != widget.profile.uid) {
+      setState(() => _error = 'Your session changed. Reopen your profile.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.profile.uid)
+          .update({'displayName': _displayName, 'major': _major});
+      if (mounted) Navigator.of(context).pop(true);
+    } on FirebaseException {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not save your profile. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: const Text('Edit profile'),
+        scrollable: true,
+        content: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                initialValue: widget.profile.displayName,
+                enabled: !_saving,
+                decoration: const InputDecoration(labelText: 'Display name'),
+                validator: _required,
+                onSaved: (value) => _displayName = value!.trim(),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: widget.profile.major,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Programme / Major',
+                ),
+                validator: _required,
+                onSaved: (value) => _major = value!.trim(),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saving…' : 'Save changes'),
+          ),
+        ],
+      ),
     );
   }
 }

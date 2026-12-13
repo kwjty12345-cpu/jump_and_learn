@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,8 +11,18 @@ import '../providers/teacher_provider.dart';
 import 'material_editor_screen.dart';
 import 'question_editor_screen.dart';
 
-class TeacherDashboardScreen extends ConsumerWidget {
+class TeacherDashboardScreen extends ConsumerStatefulWidget {
   const TeacherDashboardScreen({super.key});
+
+  @override
+  ConsumerState<TeacherDashboardScreen> createState() =>
+      _TeacherDashboardScreenState();
+}
+
+class _TeacherDashboardScreenState
+    extends ConsumerState<TeacherDashboardScreen> {
+  ContentStatus? _selectedStatus;
+  String? _selectedDiscipline;
 
   static const Color _pink = Color(0xFFF06292);
 
@@ -42,8 +53,10 @@ class TeacherDashboardScreen extends ConsumerWidget {
     );
 
     if (confirmed != true || !context.mounted) return;
+
     try {
       await ref.read(teacherMaterialRepositoryProvider).deleteTopic(topic.id);
+
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Material deleted.')),
@@ -58,8 +71,57 @@ class TeacherDashboardScreen extends ConsumerWidget {
     }
   }
 
+  Widget _buildStatusChip(String label, ContentStatus? status) {
+    final selected = _selectedStatus == status;
+
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: _pink.withValues(alpha: 0.15),
+      onSelected: (_) {
+        setState(() {
+          _selectedStatus = status;
+        });
+      },
+    );
+  }
+
+  Widget _buildEmptyState({
+    required IconData icon,
+    required String title,
+    required String message,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(36),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 48, color: Colors.black38),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.black54),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final profile = ref.watch(currentUserProfileProvider).value;
     final topicsAsync = ref.watch(teacherTopicsProvider);
 
@@ -92,7 +154,9 @@ class TeacherDashboardScreen extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
           child: topicsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(
+              child: CircularProgressIndicator(),
+            ),
             error: (e, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -103,21 +167,43 @@ class TeacherDashboardScreen extends ConsumerWidget {
               final pendingCount = topics
                   .where((t) => t.status == ContentStatus.pending)
                   .length;
+
               final approvedCount = topics
                   .where((t) => t.status == ContentStatus.approved)
                   .length;
+
               final rejectedCount = topics
                   .where((t) => t.status == ContentStatus.rejected)
                   .length;
 
+              final disciplines = topics
+                  .map((topic) => topic.discipline)
+                  .toSet()
+                  .toList()
+                ..sort();
+
+              final filteredTopics = topics.where((topic) {
+                final matchesStatus = _selectedStatus == null ||
+                    topic.status == _selectedStatus;
+
+                final matchesDiscipline = _selectedDiscipline == null ||
+                    topic.discipline == _selectedDiscipline;
+
+                return matchesStatus && matchesDiscipline;
+              }).toList();
+
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
                 children: [
+                  // Welcome banner and material statistics
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [Color(0xFFF06292), Color(0xFFEC407A)],
+                        colors: [
+                          Color(0xFFF06292),
+                          Color(0xFFEC407A),
+                        ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -138,72 +224,155 @@ class TeacherDashboardScreen extends ConsumerWidget {
                         const Text(
                           'Publish study notes, flashcards, and quiz questions. '
                           'Admin approval is required before students can play.',
-                          style: TextStyle(color: Colors.white, fontSize: 13),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
                         ),
                         const SizedBox(height: 16),
                         Row(
                           children: [
-                            _StatPill(label: 'Pending', count: pendingCount),
+                            _StatPill(
+                              label: 'Pending',
+                              count: pendingCount,
+                            ),
                             const SizedBox(width: 10),
-                            _StatPill(label: 'Approved', count: approvedCount),
+                            _StatPill(
+                              label: 'Approved',
+                              count: approvedCount,
+                            ),
                             const SizedBox(width: 10),
-                            _StatPill(label: 'Rejected', count: rejectedCount),
+                            _StatPill(
+                              label: 'Rejected',
+                              count: rejectedCount,
+                            ),
                           ],
                         ),
                       ],
                     ),
                   ),
+
                   const SizedBox(height: 20),
+
+                  // Status filters
+                  const Text(
+                    'Filter by status',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      _buildStatusChip('All', null),
+                      _buildStatusChip(
+                        'Pending',
+                        ContentStatus.pending,
+                      ),
+                      _buildStatusChip(
+                        'Approved',
+                        ContentStatus.approved,
+                      ),
+                      _buildStatusChip(
+                        'Rejected',
+                        ContentStatus.rejected,
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Discipline filters
+                  if (disciplines.isNotEmpty) ...[
+                    const Text(
+                      'Filter by discipline',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('All disciplines'),
+                          selected: _selectedDiscipline == null,
+                          selectedColor: _pink.withValues(alpha: 0.15),
+                          onSelected: (_) {
+                            setState(() {
+                              _selectedDiscipline = null;
+                            });
+                          },
+                        ),
+                        ...disciplines.map(
+                          (discipline) => ChoiceChip(
+                            label: Text(discipline),
+                            selected: _selectedDiscipline == discipline,
+                            selectedColor: _pink.withValues(alpha: 0.15),
+                            onSelected: (_) {
+                              setState(() {
+                                _selectedDiscipline = discipline;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+
+                  const SizedBox(height: 16),
+
+                  // Material list and empty states
                   if (topics.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(36),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.grey.shade200),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(
-                            Icons.library_books_outlined,
-                            size: 48,
-                            color: Colors.black38,
-                          ),
-                          SizedBox(height: 12),
-                          Text(
-                            'No materials created yet',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          SizedBox(height: 6),
-                          Text(
-                            'Tap "New Material" below to author your first topic, '
-                            'flashcards, and quiz questions.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.black54),
-                          ),
-                        ],
-                      ),
+                    _buildEmptyState(
+                      icon: Icons.library_books_outlined,
+                      title: 'No materials created yet',
+                      message:
+                          'Tap "New Material" below to author your first topic, '
+                          'flashcards, and quiz questions.',
                     )
-                  else
-                    ...topics.map(
+                  else if (filteredTopics.isEmpty)
+                    _buildEmptyState(
+                      icon: Icons.search_off_outlined,
+                      title: 'No matching materials',
+                      message:
+                          'There are no materials matching your selected filters. '
+                          'Try changing your status or discipline.',
+                    )
+                  else ...[
+                    Text(
+                      '${filteredTopics.length} '
+                      '${filteredTopics.length == 1 ? 'material' : 'materials'}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.black54,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ...filteredTopics.map(
                       (topic) => _TeacherTopicCard(
                         topic: topic,
                         onEditMaterial: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  MaterialEditorScreen(existingTopic: topic),
+                              builder: (_) => MaterialEditorScreen(
+                                existingTopic: topic,
+                              ),
                             ),
                           );
                         },
                         onManageQuestions: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  QuestionEditorScreen(topic: topic),
+                              builder: (_) => QuestionEditorScreen(
+                                topic: topic,
+                              ),
                             ),
                           );
                         },
@@ -212,6 +381,7 @@ class TeacherDashboardScreen extends ConsumerWidget {
                             : () => _confirmDelete(context, ref, topic),
                       ),
                     ),
+                  ],
                 ],
               );
             },
@@ -226,13 +396,19 @@ class _StatPill extends StatelessWidget {
   final String label;
   final int count;
 
-  const _StatPill({required this.label, required this.count});
+  const _StatPill({
+    required this.label,
+    required this.count,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        padding: const EdgeInsets.symmetric(
+          vertical: 10,
+          horizontal: 12,
+        ),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.2),
           borderRadius: BorderRadius.circular(12),
@@ -249,7 +425,10 @@ class _StatPill extends StatelessWidget {
             ),
             Text(
               label,
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
@@ -339,7 +518,10 @@ class _TeacherTopicCard extends StatelessWidget {
             Text(
               '${topic.discipline} • ${topic.difficulty.toUpperCase()} • '
               '${topic.flashcards.length} flashcards',
-              style: const TextStyle(color: Colors.black54, fontSize: 13),
+              style: const TextStyle(
+                color: Colors.black54,
+                fontSize: 13,
+              ),
             ),
             if (topic.status == ContentStatus.rejected &&
                 topic.reviewNote != null &&
@@ -394,7 +576,10 @@ class _TeacherTopicCard extends StatelessWidget {
                   IconButton(
                     tooltip: 'Delete material',
                     onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      color: Colors.red,
+                    ),
                   ),
               ],
             ),

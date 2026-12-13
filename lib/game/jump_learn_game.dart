@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
@@ -27,16 +28,19 @@ class GameStrings {
   const GameStrings(this.locale);
 
   bool get _zh => locale == GameLocale.zh;
-  String get holdHint =>
-      _zh ? '按住蓄力 · 松手起跳' : 'Hold to charge · Release to jump';
-  String get muteTooltip => _zh ? '静音' : 'Mute';
-  String get unmuteTooltip => _zh ? '取消静音' : 'Unmute';
+  String get holdHint => _zh
+      ? '按住任意位置蓄力 · 松手跳向发光平台'
+      : 'Hold anywhere to charge · Release to jump';
+  String get muteTooltip => _zh ? '关闭音效' : 'Mute audio';
+  String get unmuteTooltip => _zh ? '开启音效' : 'Unmute audio';
   String get fellTitle => _zh ? '踩空掉落了' : 'Missed the platform';
   String fellSubtitle(int sec) => _zh
       ? '+$sec 秒罚时 · 正在返回上一平台重答'
       : '+${sec}s penalty · Returning to previous platform';
   String penaltyToast(int sec) => _zh ? '+$sec秒 罚时' : '+${sec}s Penalty';
   String perfectToast(int streak) => streak > 1 ? 'PERFECT ×$streak' : 'PERFECT!';
+  String streakBadge(int streak) =>
+      _zh ? '完美连击 ×$streak' : 'PERFECT ×$streak';
   String endlessQuestionLabel(int q) => _zh ? '第 $q 题' : 'Q $q';
 }
 
@@ -117,18 +121,16 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
               threeStarTargetSeconds ?? math.max(18, totalPlatforms * 7),
         );
 
-  // 120Hz fixed timestep -> identical jump distance on 60Hz & 144Hz monitors
   static const double _fixedStep = 1.0 / 120.0;
   static const double _chargeAssetBaseSec = 1.2;
   static const double _maxChargeSec = 1.2;
-  static const double _chargeFadeOutSec = 0.065; // 65ms smooth fade-out
+  static const double _chargeFadeOutSec = 0.065;
 
-  // Max spacing = 328 vs max jump = 410 -> exact 20% safety margin
   static const double _minJumpDistance = 58.0;
   static const double _maxJumpDistance = 410.0;
   static const double _jumpDuration = 0.45;
   static const double _fallDuration = 0.45;
-  static const double _fallBufferPause = 0.40; // Clear fall perception before popup
+  static const double _fallBufferPause = 0.40;
   static const double _respawnDropDuration = 0.44;
   static const double _edgeTolerance = 1.06;
 
@@ -156,6 +158,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   final ValueNotifier<int> elapsedMsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> progressNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> perfectCountNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> perfectStreakNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> penaltyToastEventNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> penaltyFlashCountNotifier = ValueNotifier<int>(0);
   final ValueNotifier<GamePhase> phaseNotifier =
@@ -167,6 +170,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   late PlayerComponent _player;
   late ChargeIndicator _chargeIndicator;
   late JumpTrajectoryPreview _trajectoryPreview;
+  late _PathGuideComponent _pathGuide;
 
   bool _isMuted;
   bool _audioInitialized = false;
@@ -201,7 +205,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   double _cameraFallDip = 0.0;
 
   Vector2 _cameraTarget = Vector2.zero();
-  double _targetZoom = 0.85;
+  double _targetZoom = 0.90;
 
   bool get isMuted => _isMuted;
   set isMuted(bool value) {
@@ -228,20 +232,28 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   @override
-  Color backgroundColor() => const Color(0xFF0B0D12);
+  Color backgroundColor() => const Color(0xFFA8D8FF);
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
     await _scanAudioManifest();
     camera.viewfinder.anchor = Anchor.center;
-    camera.backdrop.add(_DarkParallaxBackdrop());
+    camera.backdrop.add(_CleanSkyBackdrop());
 
-    final PlatformComponent start = _createPlatform(index: 0, wx: 0.0, wy: 0.0);
+    _pathGuide = _PathGuideComponent(platforms: _platforms);
+    world.add(_pathGuide);
+
+    final PlatformComponent start = _createPlatform(
+      index: 0,
+      wx: 0.0,
+      wy: 0.0,
+      entryDelay: 0.0,
+    );
     _platforms.add(start);
     world.add(start);
 
-    _ensureUpcomingPlatforms();
+    _ensureUpcomingPlatforms(staggerInitial: true);
     _syncTargetPlatformGlow();
 
     _player = PlayerComponent()..syncTransform();
@@ -288,14 +300,13 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     elapsedMsNotifier.dispose();
     progressNotifier.dispose();
     perfectCountNotifier.dispose();
+    perfectStreakNotifier.dispose();
     penaltyToastEventNotifier.dispose();
     penaltyFlashCountNotifier.dispose();
     phaseNotifier.dispose();
     super.onRemove();
   }
 
-  /// Adds a fixed penalty (used on fall respawn or optional wrong-answer penalty)
-  /// and triggers the floating red "+Xs" toast next to the stopwatch.
   void addTimePenalty(int penaltyMs) {
     if (penaltyMs <= 0) return;
     lastPenaltyDeltaMs = penaltyMs;
@@ -512,6 +523,8 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
   void resumeAfterCorrectAnswer() {
     _playPooledSfx(_sfxCorrect, volume: _volCorrect);
+    HapticFeedback.lightImpact();
+    _player.triggerCelebrate();
     _hideOverlay(quizOverlayId);
     _chargeElapsedSec = 0.0;
     _pressConsumed = false;
@@ -711,15 +724,17 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
           stats.maxPerfectStreak =
               math.max(stats.maxPerfectStreak, stats.currentPerfectStreak);
           perfectCountNotifier.value = stats.perfectCount;
+          perfectStreakNotifier.value = stats.currentPerfectStreak;
           _playPerfectSfxWithComboPitch(stats.currentPerfectStreak);
           HapticFeedback.mediumImpact();
           world.add(FloatingFeedbackText(
-            startPosition: _player.groundScreenPos + Vector2(0, -78),
+            startPosition: _player.groundScreenPos + Vector2(0, -86),
             text: _strings.perfectToast(stats.currentPerfectStreak),
-            color: const Color(0xFFFBBF24),
+            color: const Color(0xFFD97706),
           ));
         } else {
           stats.currentPerfectStreak = 0;
+          perfectStreakNotifier.value = 0;
           _playPooledSfx(_sfxLand, volume: _volLand);
           HapticFeedback.lightImpact();
         }
@@ -735,6 +750,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
           elapsedMsNotifier.value = stats.gameplayTimeMs;
           _phase = GamePhase.finished;
           _syncTargetPlatformGlow();
+          world.add(_VictoryConfettiEffect(origin: _player.groundScreenPos));
           onCourseCompleted(stats.gameplayTimeMs);
           return;
         }
@@ -746,6 +762,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
       case _LandingOutcome.currentPlatform:
         stats.currentPerfectStreak = 0;
+        perfectStreakNotifier.value = 0;
         final Vector2 settled =
             _currentPlatform.clampInsideSafeRim(_player.wx, _player.wy);
         _player
@@ -784,6 +801,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     stats.fallCount++;
     _consecutiveFalls++;
     stats.currentPerfectStreak = 0;
+    perfectStreakNotifier.value = 0;
     stats.fallsPerPlatform[currentPlatformIndex] =
         (stats.fallsPerPlatform[currentPlatformIndex] ?? 0) + 1;
 
@@ -830,9 +848,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     world.add(FloatingFeedbackText(
       startPosition:
           IsometricMath.worldToScreen(_currentPlatform.wx, _currentPlatform.wy) +
-              Vector2(0, -78),
+              Vector2(0, -86),
       text: _strings.penaltyToast(fallPenaltyMs ~/ 1000),
-      color: const Color(0xFFFF4D6D),
+      color: const Color(0xFFE11D48),
     ));
   }
 
@@ -859,16 +877,22 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
   // ==================== Seeded Tiered Spawning & DDA ====================
 
-  void _ensureUpcomingPlatforms() {
+  void _ensureUpcomingPlatforms({bool staggerInitial = false}) {
+    int spawnOrder = 1;
     while ((isEndless || _platforms.last.index < totalPlatforms) &&
         _platforms.last.index < currentPlatformIndex + 3) {
-      _spawnNextPlatform();
+      _spawnNextPlatform(entryDelay: staggerInitial ? spawnOrder * 0.08 : 0.0);
+      spawnOrder++;
     }
   }
 
   void _syncTargetPlatformGlow() {
     for (final p in _platforms) {
       p.isTarget = p.index == currentPlatformIndex + 1 && phase != GamePhase.finished;
+      p.isCurrent = p.index == currentPlatformIndex;
+      p.isCompleted = p.index < currentPlatformIndex ||
+          (phase == GamePhase.finished && p.index <= currentPlatformIndex);
+      p.distanceFromPlayer = (p.index - currentPlatformIndex).abs();
     }
   }
 
@@ -876,7 +900,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     if (nextIndex == 1) return _SpacingTier.near;
     if (nextIndex == 2) return _SpacingTier.medium;
 
-    // Dynamic difficulty: quietly shorten next gap after 2+ consecutive falls
     if (_consecutiveFalls >= 2) {
       return _random.nextDouble() < 0.65 ? _SpacingTier.near : _SpacingTier.medium;
     }
@@ -909,7 +932,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     return _random.nextBool();
   }
 
-  void _spawnNextPlatform() {
+  void _spawnNextPlatform({double entryDelay = 0.0}) {
     final PlatformComponent last = _platforms.last;
     final int nextIdx = last.index + 1;
     final bool isFinish = !isEndless && nextIdx >= totalPlatforms;
@@ -920,7 +943,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _recentTiers.add(tier);
     if (_recentTiers.length > 4) _recentTiers.removeAt(0);
 
-    // Distinct non-overlapping center-to-center spacing tiers (max 328 vs 410 jump = 20% margin)
     final double gapRatio = switch (tier) {
       _SpacingTier.near => 0.35 + _random.nextDouble() * 0.25,
       _SpacingTier.medium => 0.85 + _random.nextDouble() * 0.35,
@@ -938,6 +960,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       wy: goUpRight ? last.wy : last.wy + spacing,
       halfSizeOverride: nextHalf,
       isFinish: isFinish,
+      entryDelay: entryDelay,
     );
     _platforms.add(p);
     world.add(p);
@@ -947,7 +970,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     if (index == 0) return 68.0;
     if (isFinish) return 66.0;
     if (index <= 2) return 62.0;
-    return 47.0 + _random.nextDouble() * 14.0; // Always > 2.5x player width
+    return 47.0 + _random.nextDouble() * 14.0;
   }
 
   PlatformComponent _createPlatform({
@@ -956,6 +979,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     required double wy,
     double? halfSizeOverride,
     bool isFinish = false,
+    double entryDelay = 0.0,
   }) {
     return PlatformComponent(
       index: index,
@@ -963,6 +987,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       wy: wy,
       halfSize: halfSizeOverride ?? _platformHalfSizeForIndex(index, isFinish),
       isFinish: isFinish,
+      entryDelay: entryDelay,
     );
   }
 
@@ -981,20 +1006,31 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     final double w = size.x > 0 ? size.x : 800.0;
     final double h = size.y > 0 ? size.y : 640.0;
     final Vector2 curPos = IsometricMath.worldToScreen(cur.wx, cur.wy);
+    final double quizZoomBoost = phase == GamePhase.answeringQuiz ? 1.05 : 1.0;
+
+    // Reserve generous top safe area (~80-115px) so top HUD never clips upcoming platforms
+    final double topHudSafeShift = math.max(76.0, h * 0.135);
 
     if (next != null) {
       final Vector2 nextPos = IsometricMath.worldToScreen(next.wx, next.wy);
       final double spanX = (nextPos.x - curPos.x).abs();
       final double spanY = (nextPos.y - curPos.y).abs();
-      _targetZoom = math
-          .min((w * 0.74) / (spanX + 270.0), (h * 0.56) / (spanY + 260.0))
-          .clamp(0.45, 0.98);
+      _targetZoom = (math.min(
+                  (w * 0.80) / (spanX + 240.0), (h * 0.64) / (spanY + 310.0)) *
+              quizZoomBoost)
+          .clamp(0.48, 1.12);
       final Vector2 mid = (curPos + nextPos) / 2.0;
-      _cameraTarget = Vector2(mid.x, mid.y - (h * 0.045) / _targetZoom + _cameraFallDip);
+      _cameraTarget = Vector2(
+        mid.x,
+        mid.y - topHudSafeShift / _targetZoom + _cameraFallDip,
+      );
     } else {
-      _targetZoom = math.min(w / 860.0, h / 580.0).clamp(0.52, 0.96);
-      _cameraTarget =
-          Vector2(curPos.x, curPos.y - (h * 0.045) / _targetZoom + _cameraFallDip);
+      _targetZoom =
+          (math.min(w / 760.0, h / 540.0) * quizZoomBoost).clamp(0.56, 1.10);
+      _cameraTarget = Vector2(
+        curPos.x,
+        curPos.y - topHudSafeShift / _targetZoom + _cameraFallDip,
+      );
     }
 
     if (snapImmediately) {
@@ -1012,21 +1048,200 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 }
 
-class _DarkParallaxBackdrop extends Component with HasGameReference<JumpLearnGame> {
-  final List<({double nx, double ny, double r, double d, double a})> _specks = [];
+// ==================== Path Connecting Dots ====================
+
+class _PathGuideComponent extends Component {
+  final List<PlatformComponent> platforms;
+  double _time = 0.0;
+
+  _PathGuideComponent({required this.platforms}) : super(priority: -1000000);
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _time += dt;
+  }
+
+  @override
+  void render(Canvas canvas) {
+    if (platforms.length < 2) return;
+    final Paint dotPaint = Paint()..style = PaintingStyle.fill;
+
+    for (int i = 0; i < platforms.length - 1; i++) {
+      final PlatformComponent a = platforms[i];
+      final PlatformComponent b = platforms[i + 1];
+      if (b.index != a.index + 1) continue;
+
+      final Vector2 pa = IsometricMath.worldToScreen(a.wx, a.wy, 0.0);
+      final Vector2 pb = IsometricMath.worldToScreen(b.wx, b.wy, 0.0);
+      final bool completed = a.isCompleted && (b.isCompleted || b.isCurrent);
+      final bool isActiveSegment = a.isCurrent && b.isTarget;
+
+      const int steps = 5;
+      for (int s = 1; s < steps; s++) {
+        final double frac = s / steps;
+        final double x = ui.lerpDouble(pa.x, pb.x, frac)!;
+        final double y = ui.lerpDouble(pa.y, pb.y, frac)! + 14.0;
+        final double wave =
+            isActiveSegment ? (0.5 + 0.5 * math.sin(_time * 4.5 - s * 0.9)) : 0.0;
+
+        if (completed) {
+          dotPaint.color = const Color(0xFFFF4D8D).withValues(alpha: 0.48);
+          canvas.drawCircle(Offset(x, y), 3.2, dotPaint);
+        } else if (isActiveSegment) {
+          dotPaint.color =
+              const Color(0xFFFF4D8D).withValues(alpha: 0.35 + wave * 0.50);
+          canvas.drawCircle(Offset(x, y), 3.0 + wave * 1.8, dotPaint);
+        } else {
+          dotPaint.color = const Color(0xFF475569).withValues(alpha: 0.24);
+          canvas.drawCircle(Offset(x, y), 2.5, dotPaint);
+        }
+      }
+    }
+  }
+}
+
+// ==================== Clean Crisp Sky Backdrop (No Muddy Blurs) ====================
+
+class _SkyCloud {
+  double nx;
+  final double ny;
+  final double scale;
+  final double speed;
+  final double parallax;
+  final double alpha;
+  _SkyCloud({
+    required this.nx,
+    required this.ny,
+    required this.scale,
+    required this.speed,
+    required this.parallax,
+    required this.alpha,
+  });
+}
+
+class _RisingSparkle {
+  double nx;
+  double ny;
+  final double radius;
+  final double speedY;
+  final double swayAmp;
+  final double phase;
+  _RisingSparkle({
+    required this.nx,
+    required this.ny,
+    required this.radius,
+    required this.speedY,
+    required this.swayAmp,
+    required this.phase,
+  });
+}
+
+class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
+  final List<_SkyCloud> _clouds = [];
+  final List<_RisingSparkle> _sparkles = [];
+
+  double _time = 0.0;
+  double _themeBlend = 0.0;
+
+  final Paint _skyPaint = Paint();
+  final Paint _sunPaint = Paint();
+  final Paint _cloudPaint = Paint();
+  final Paint _sparklePaint = Paint();
+
+  // Slightly richer sky tones so pure-white platforms stand out cleanly
+  static const List<Color> _morning = [
+    Color(0xFF9CD0FF),
+    Color(0xFFD2EAFF),
+    Color(0xFFFFEAD5),
+  ];
+  static const List<Color> _afternoon = [
+    Color(0xFF8FD6F5),
+    Color(0xFFC8EFEA),
+    Color(0xFFFFEED6),
+  ];
+  static const List<Color> _dusk = [
+    Color(0xFFB5B0FA),
+    Color(0xFFFACAE0),
+    Color(0xFFFFE1C2),
+  ];
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    final math.Random rng = math.Random(42);
-    for (int i = 0; i < 24; i++) {
-      _specks.add((
+    final math.Random rng = math.Random(108);
+
+    // Keep soft clouds tucked in the upper sky & lower horizon bands
+    // so they never visually collide with white platforms in the center playfield
+    const List<double> cloudBands = [0.09, 0.16, 0.21, 0.82, 0.89, 0.94];
+    for (int i = 0; i < cloudBands.length; i++) {
+      final bool isLower = i >= 3;
+      _clouds.add(_SkyCloud(
+        nx: ((i % 3) / 3.0) + rng.nextDouble() * 0.22,
+        ny: cloudBands[i],
+        scale: isLower ? (0.95 + rng.nextDouble() * 0.35) : (0.65 + rng.nextDouble() * 0.25),
+        speed: isLower ? 0.011 : 0.006,
+        parallax: isLower ? 0.045 : 0.022,
+        alpha: isLower ? 0.30 : 0.26,
+      ));
+    }
+
+    // 18 subtle crisp white/warm-gold rising light motes (clean, never muddy)
+    for (int i = 0; i < 18; i++) {
+      _sparkles.add(_RisingSparkle(
         nx: rng.nextDouble(),
         ny: rng.nextDouble(),
-        r: 1.0 + rng.nextDouble() * 1.6,
-        d: 0.04 + rng.nextDouble() * 0.08,
-        a: 0.08 + rng.nextDouble() * 0.14,
+        radius: 1.6 + rng.nextDouble() * 1.8,
+        speedY: 0.014 + rng.nextDouble() * 0.018,
+        swayAmp: 6.0 + rng.nextDouble() * 10.0,
+        phase: rng.nextDouble() * math.pi * 2,
       ));
+    }
+  }
+
+  double _targetThemeIndex() {
+    final int idx = game.currentPlatformIndex;
+    if (game.isEndless || game.totalPlatforms <= 0) {
+      return ((idx ~/ 3) % 3).toDouble();
+    }
+    final double ratio = idx / math.max(1, game.totalPlatforms);
+    if (ratio < 0.35) return 0.0;
+    if (ratio < 0.72) return 1.0;
+    return 2.0;
+  }
+
+  List<Color> _currentSkyColors() {
+    final double t = _themeBlend.clamp(0.0, 2.0);
+    if (t <= 1.0) {
+      return [
+        Color.lerp(_morning[0], _afternoon[0], t)!,
+        Color.lerp(_morning[1], _afternoon[1], t)!,
+        Color.lerp(_morning[2], _afternoon[2], t)!,
+      ];
+    }
+    final double u = t - 1.0;
+    return [
+      Color.lerp(_afternoon[0], _dusk[0], u)!,
+      Color.lerp(_afternoon[1], _dusk[1], u)!,
+      Color.lerp(_afternoon[2], _dusk[2], u)!,
+    ];
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    final double safeDt = dt.clamp(0.0, 0.05);
+    _time += safeDt;
+
+    final double target = _targetThemeIndex();
+    _themeBlend += (target - _themeBlend) * (1.0 - math.exp(-1.2 * safeDt));
+
+    for (final c in _clouds) {
+      c.nx = (c.nx + c.speed * safeDt) % 1.35;
+    }
+    for (final s in _sparkles) {
+      s.ny -= s.speedY * safeDt;
+      if (s.ny < -0.04) s.ny = 1.04;
     }
   }
 
@@ -1037,26 +1252,169 @@ class _DarkParallaxBackdrop extends Component with HasGameReference<JumpLearnGam
     if (w <= 0 || h <= 0) return;
 
     final Rect rect = Rect.fromLTWH(0, 0, w, h);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0.0, -0.08),
-          radius: 0.85,
-          colors: [Color(0xFF171C28), Color(0xFF0E1119), Color(0xFF0B0D12)],
-          stops: [0.0, 0.55, 1.0],
-        ).createShader(rect),
-    );
+    final List<Color> colors = _currentSkyColors();
+
+    // 1. Multi-stop crisp sky gradient
+    _skyPaint.shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors,
+      stops: const [0.0, 0.58, 1.0],
+    ).createShader(rect);
+    canvas.drawRect(rect, _skyPaint);
+
+    // 2. Soft sun glow tucked in top-right corner
+    final Offset sunCenter = Offset(w * 0.84, h * 0.18);
+    final double sunR = math.min(w, h) * 0.30;
+    _sunPaint.shader = RadialGradient(
+      colors: [
+        const Color(0xFFFFFDF7).withValues(alpha: 0.60),
+        const Color(0xFFFFE5B4).withValues(alpha: 0.18),
+        const Color(0xFFFFE5B4).withValues(alpha: 0.0),
+      ],
+      stops: const [0.0, 0.45, 1.0],
+    ).createShader(Rect.fromCircle(center: sunCenter, radius: sunR));
+    canvas.drawCircle(sunCenter, sunR, _sunPaint);
 
     final Vector2 cam = game.camera.viewfinder.position;
-    for (final s in _specks) {
-      final double x = ((s.nx * w - cam.x * s.d) % w + w) % w;
-      final double y = ((s.ny * h - cam.y * s.d) % h + h) % h;
-      canvas.drawCircle(
-        Offset(x, y),
-        s.r,
-        Paint()..color = const Color(0xFFCBD5E1).withValues(alpha: s.a),
+
+    // 3. Soft horizon & upper-sky clouds (kept clear of center playfield)
+    for (final c in _clouds) {
+      final double span = w + 260;
+      final double x =
+          ((c.nx * w - cam.x * c.parallax) % span + span) % span - 130;
+      final double y = c.ny * h - cam.y * c.parallax * 0.12;
+      _drawCloud(canvas, Offset(x, y), c.scale, c.alpha);
+    }
+
+    // 4. Clean subtle rising light motes
+    for (final s in _sparkles) {
+      final double x = ((s.nx * w - cam.x * 0.04) % w + w) % w +
+          math.sin(_time * 1.4 + s.phase) * s.swayAmp;
+      final double y = s.ny * h;
+      final double twinkle = 0.35 + 0.40 * math.sin(_time * 2.2 + s.phase);
+      _sparklePaint.color = Colors.white.withValues(alpha: twinkle);
+      canvas.drawCircle(Offset(x, y), s.radius, _sparklePaint);
+    }
+  }
+
+  void _drawCloud(Canvas canvas, Offset center, double scale, double alpha) {
+    _cloudPaint.color = Colors.white.withValues(alpha: alpha);
+    final double w = 120 * scale;
+    final double h = 34 * scale;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: center, width: w, height: h),
+        Radius.circular(h * 0.5),
+      ),
+      _cloudPaint,
+    );
+    canvas.drawCircle(
+      Offset(center.dx - w * 0.22, center.dy - h * 0.32),
+      h * 0.56,
+      _cloudPaint,
+    );
+    canvas.drawCircle(
+      Offset(center.dx + w * 0.08, center.dy - h * 0.42),
+      h * 0.70,
+      _cloudPaint,
+    );
+    canvas.drawCircle(
+      Offset(center.dx + w * 0.30, center.dy - h * 0.18),
+      h * 0.44,
+      _cloudPaint,
+    );
+  }
+}
+
+// ==================== Course Completion Confetti ====================
+
+class _ConfettiPiece {
+  double x;
+  double y;
+  double vx;
+  double vy;
+  double rot;
+  final double vRot;
+  final double size;
+  final Color color;
+  _ConfettiPiece({
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+    required this.rot,
+    required this.vRot,
+    required this.size,
+    required this.color,
+  });
+}
+
+class _VictoryConfettiEffect extends PositionComponent {
+  final List<_ConfettiPiece> _pieces = [];
+  double _elapsed = 0.0;
+  static const double _life = 2.6;
+
+  _VictoryConfettiEffect({required Vector2 origin})
+      : super(position: origin.clone(), priority: 100000) {
+    final math.Random rng = math.Random();
+    const List<Color> palette = [
+      Color(0xFFFF4D8D),
+      Color(0xFF6C5CE7),
+      Color(0xFF00C2A8),
+      Color(0xFFFFB84D),
+      Color(0xFF22C55E),
+    ];
+    for (int i = 0; i < 40; i++) {
+      final double angle = -math.pi * 0.1 - rng.nextDouble() * math.pi * 0.8;
+      final double speed = 130.0 + rng.nextDouble() * 210.0;
+      _pieces.add(_ConfettiPiece(
+        x: 0,
+        y: -20,
+        vx: math.cos(angle) * speed,
+        vy: math.sin(angle) * speed - 60,
+        rot: rng.nextDouble() * math.pi * 2,
+        vRot: (rng.nextDouble() - 0.5) * 10.0,
+        size: 5.5 + rng.nextDouble() * 5.0,
+        color: palette[i % palette.length],
+      ));
+    }
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _elapsed += dt;
+    if (_elapsed >= _life) {
+      removeFromParent();
+      return;
+    }
+    for (final p in _pieces) {
+      p.vy += 320.0 * dt;
+      p.vx *= 0.992;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vRot * dt;
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final double alpha = (1.0 - (_elapsed / _life)).clamp(0.0, 1.0);
+    final Paint paint = Paint();
+    for (final p in _pieces) {
+      paint.color = p.color.withValues(alpha: alpha);
+      canvas.save();
+      canvas.translate(p.x, p.y);
+      canvas.rotate(p.rot);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.55),
+          const Radius.circular(1.5),
+        ),
+        paint,
       );
+      canvas.restore();
     }
   }
 }
