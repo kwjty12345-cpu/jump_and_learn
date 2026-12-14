@@ -42,6 +42,9 @@ class GameStrings {
   String streakBadge(int streak) =>
       _zh ? '完美连击 ×$streak' : 'PERFECT ×$streak';
   String endlessQuestionLabel(int q) => _zh ? '第 $q 题' : 'Q $q';
+  String stepBackToast(int steps) => _zh
+      ? '惩罚：后退 $steps 格'
+      : 'Penalty: -$steps ${steps == 1 ? 'Tile' : 'Tiles'}';
 }
 
 enum _LandingOutcome { nextPlatform, currentPlatform, gapFall }
@@ -534,6 +537,65 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       if (pauseTimerDuringQuiz && _hasStartedTimer) _stopwatch.start();
       _phase = GamePhase.readyToJump;
     }
+  }
+
+  void stepBackPlatforms(int steps) {
+    if (steps <= 0) return;
+
+    final int targetIndex = math.max(0, currentPlatformIndex - steps);
+    final int actualStepsMoved = currentPlatformIndex - targetIndex;
+
+    PlatformComponent? targetPlatform;
+    for (final p in _platforms) {
+      if (p.index == targetIndex) {
+        targetPlatform = p;
+        break;
+      }
+    }
+
+    currentPlatformIndex = targetIndex;
+    progressNotifier.value = currentPlatformIndex;
+    onProgressChanged(currentPlatformIndex);
+
+    if (targetPlatform != null) {
+      _player
+        ..wx = targetPlatform.wx
+        ..wy = targetPlatform.wy
+        ..wz = 0.0
+        ..airRotation = 0.0
+        ..airScale = 1.0
+        ..resetPose()
+        ..syncTransform()
+        ..triggerLandRebound();
+      targetPlatform.triggerLandBounce();
+    }
+
+    _ensureUpcomingPlatforms();
+    _syncTargetPlatformGlow();
+
+    _playPooledSfx(_sfxFail, volume: _volFail);
+    HapticFeedback.mediumImpact();
+    _hideOverlay(quizOverlayId);
+    _chargeElapsedSec = 0.0;
+    _pressConsumed = false;
+    _chargeIndicator
+      ..visible = false
+      ..charge01 = 0.0;
+    _trajectoryPreview.visible = false;
+
+    if (phase == GamePhase.answeringQuiz) {
+      if (pauseTimerDuringQuiz && _hasStartedTimer) _stopwatch.start();
+      _phase = GamePhase.readyToJump;
+    }
+    _updateCameraTarget();
+
+    world.add(FloatingFeedbackText(
+      startPosition: _player.groundScreenPos + Vector2(0, -86),
+      text: _strings.stepBackToast(
+        actualStepsMoved > 0 ? actualStepsMoved : steps,
+      ),
+      color: const Color(0xFFD97706),
+    ));
   }
 
   // ==================== Physics & Camera Loop ====================

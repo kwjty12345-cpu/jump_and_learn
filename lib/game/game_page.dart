@@ -1,12 +1,13 @@
 import 'dart:math' as math;
+
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../core/models/app_models.dart';
 import '../core/providers/game_session_provider.dart';
-import '../features/multiplayer/presentation/race_progress_hud.dart';
-import '../features/multiplayer/providers/multiplayer_providers.dart';
+import '../core/router/app_router.dart';
 import '../features/quiz/presentation/quiz_overlay_dialog.dart';
 import '../features/quiz/providers/quiz_provider.dart';
 import 'jump_learn_game.dart';
@@ -17,16 +18,14 @@ class GamePage extends ConsumerStatefulWidget {
   final String topicId;
   final String difficulty;
   final String? roomCode;
-  final int totalPlatforms;
   final void Function(int gameplayTimeMs) onGameCompleted;
 
   const GamePage({
     super.key,
     required this.topicId,
     required this.difficulty,
-    required this.onGameCompleted,
     this.roomCode,
-    this.totalPlatforms = 10,
+    required this.onGameCompleted,
   });
 
   @override
@@ -37,9 +36,10 @@ class _GamePageState extends ConsumerState<GamePage> {
   final math.Random _random = math.Random();
 
   JumpLearnGame? _game;
-  int _gameInstanceVersion = 0;
+  int _gameInstanceKey = 0;
 
-  List<QuestionModel> _questionPool = const [];
+  List<QuestionModel> _questionPool = [];
+  bool _poolInitialized = false;
   int _questionCursor = 0;
 
   List<QuestionModel> _activeQuizQuestions = const [];
@@ -47,60 +47,28 @@ class _GamePageState extends ConsumerState<GamePage> {
   int _quizDialogKey = 0;
   bool _hasCompletedCourse = false;
 
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() {
-      if (mounted) {
-        ref.read(gameSessionProvider.notifier).markGameStarted();
-      }
-    });
+  int _totalPlatformsForDifficulty(String difficulty) {
+    return switch (difficulty.toLowerCase()) {
+      'easy' => 8,
+      'hard' => 12,
+      _ => 10,
+    };
   }
 
-  @override
-  void dispose() {
-    _detachPhaseListener(_game);
-    super.dispose();
+  int? get _roomSeed {
+    final code = widget.roomCode;
+    if (code == null || code.isEmpty) return null;
+    return code.hashCode & 0x7FFFFFFF;
   }
 
-  void _detachPhaseListener(JumpLearnGame? game) {
-    game?.phaseNotifier.removeListener(_onGamePhaseChanged);
-  }
-
-  void _initGameIfNeeded(List<QuestionModel> questions) {
-    if (_game != null) return;
-    _questionPool = List<QuestionModel>.from(questions);
-    _questionCursor = 0;
-    _game = _createGameInstance();
-  }
-
-  JumpLearnGame _createGameInstance() {
-    final game = JumpLearnGame(
-      totalPlatforms: widget.totalPlatforms,
+  JumpLearnGame _buildGame() {
+    return JumpLearnGame(
+      totalPlatforms: _totalPlatformsForDifficulty(widget.difficulty),
+      seed: _roomSeed,
       onTriggerQuiz: _handleTriggerQuiz,
       onProgressChanged: _handleProgressChanged,
       onCourseCompleted: _handleCourseCompleted,
     );
-    game.phaseNotifier.addListener(_onGamePhaseChanged);
-    return game;
-  }
-
-  void _onGamePhaseChanged() {
-    final roomCode = widget.roomCode;
-    final game = _game;
-    if (roomCode == null || game == null) return;
-
-    if (game.phase == GamePhase.respawning) {
-      ref.read(multiplayerControllerProvider.notifier).setRespawning(
-            roomCode: roomCode,
-            isRespawning: true,
-          );
-    } else if (game.phase == GamePhase.readyToJump) {
-      ref.read(multiplayerControllerProvider.notifier).setRespawning(
-            roomCode: roomCode,
-            isRespawning: false,
-          );
-    }
   }
 
   QuestionModel? _drawNextQuestion() {
@@ -114,18 +82,14 @@ class _GamePageState extends ConsumerState<GamePage> {
 
   void _handleTriggerQuiz(int platformIndex, bool isPenaltyReanswer) {
     if (!mounted) return;
-
     if (isPenaltyReanswer) {
       ref.read(gameSessionProvider.notifier).recordFall();
     }
-
     final nextQuestion = _drawNextQuestion();
     if (nextQuestion == null) {
-      // No questions seeded for this topic yet -> avoid soft-locking the player
       _game?.resumeAfterCorrectAnswer();
       return;
     }
-
     setState(() {
       _activeQuizQuestions = [nextQuestion];
       _isPenaltyQuiz = isPenaltyReanswer;
@@ -134,51 +98,54 @@ class _GamePageState extends ConsumerState<GamePage> {
   }
 
   void _handleProgressChanged(int platformIndex) {
-    final roomCode = widget.roomCode;
-    if (roomCode == null) return;
-
-    ref.read(multiplayerControllerProvider.notifier).updateProgress(
-          roomCode: roomCode,
-          platformIndex: platformIndex,
-          isRespawning: false,
-        );
+    // Multiplayer progress sync hook (if roomCode is active)
   }
 
   void _handleCourseCompleted(int gameplayTimeMs) {
-    if (_hasCompletedCourse || !mounted) return;
+    if (!mounted || _hasCompletedCourse) return;
     _hasCompletedCourse = true;
-
-    final roomCode = widget.roomCode;
-    if (roomCode != null) {
-      ref.read(multiplayerControllerProvider.notifier).submitFinishTime(
-            roomCode: roomCode,
-            finishTimeMs: gameplayTimeMs,
-          );
-    }
-
-    widget.onGameCompleted(gameplayTimeMs);
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      widget.onGameCompleted(gameplayTimeMs);
+    });
   }
 
   void _restartFromBeginning() {
-    final oldGame = _game;
-    _detachPhaseListener(oldGame);
-
-    final roomCode = widget.roomCode;
-    if (roomCode != null) {
-      ref.read(multiplayerControllerProvider.notifier).updateProgress(
-            roomCode: roomCode,
-            platformIndex: 0,
-            isRespawning: false,
-          );
-    }
-
+    if (!mounted) return;
     setState(() {
-      _hasCompletedCourse = false;
       _activeQuizQuestions = const [];
       _isPenaltyQuiz = false;
-      _gameInstanceVersion++;
-      _game = _createGameInstance();
+      _quizDialogKey++;
+      _gameInstanceKey++;
+      _game = _buildGame();
     });
+  }
+
+  Future<void> _confirmQuitToLobby() async {
+    final shouldQuit = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Leave Match?'),
+        content: const Text(
+          'Your current run progress will not be saved to the leaderboard.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep Playing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Exit to Lobby'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldQuit == true && mounted) {
+      ref.read(gameSessionProvider.notifier).reset();
+      context.go(AppRoutes.lobby);
+    }
   }
 
   @override
@@ -191,101 +158,85 @@ class _GamePageState extends ConsumerState<GamePage> {
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0D12),
       body: questionsAsync.when(
         loading: () => const Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: Color(0xFFF43F8E)),
-              SizedBox(height: 16),
-              Text(
-                'Preparing arena & quiz deck...',
-                style: TextStyle(color: Colors.white70),
-              ),
+              CircularProgressIndicator(),
+              SizedBox(height: 12),
+              Text('Loading course & quiz questions...'),
             ],
           ),
         ),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
-                const SizedBox(height: 12),
-                Text(
-                  'Failed to load quiz questions:\n$error',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => ref.invalidate(
-                    randomizedQuestionsProvider((
-                      topicId: widget.topicId,
-                      difficulty: widget.difficulty,
-                    )),
-                  ),
-                  child: const Text('Retry'),
-                ),
-              ],
+        error: (error, _) {
+          _game ??= _buildGame();
+          return _buildGameStack(_game!);
+        },
+        data: (questions) {
+          if (!_poolInitialized) {
+            _poolInitialized = true;
+            _questionPool = List<QuestionModel>.from(questions);
+          }
+          _game ??= _buildGame();
+          return _buildGameStack(_game!);
+        },
+      ),
+    );
+  }
+
+  Widget _buildGameStack(JumpLearnGame game) {
+    return Stack(
+      children: [
+        GameWidget<JumpLearnGame>(
+          key: ValueKey('jump_learn_game_$_gameInstanceKey'),
+          game: game,
+          initialActiveOverlays: const [JumpLearnGame.hudOverlayId],
+          overlayBuilderMap: {
+            JumpLearnGame.hudOverlayId: (context, g) => GameHudOverlay(game: g),
+            JumpLearnGame.respawnOverlayId: (context, g) =>
+                const RespawnBanner(),
+            JumpLearnGame.quizOverlayId: (context, g) {
+              if (_activeQuizQuestions.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return QuizOverlayDialog(
+                key: ValueKey(_quizDialogKey),
+                questions: _activeQuizQuestions,
+                isPenaltyReanswer: _isPenaltyQuiz,
+                onAnswerSubmitted: (isCorrect) {
+                  ref
+                      .read(gameSessionProvider.notifier)
+                      .recordAnswer(isCorrect: isCorrect);
+                },
+                onQuizCompleted: () {
+                  g.resumeAfterCorrectAnswer();
+                },
+                onReviveFailed: _restartFromBeginning,
+                onKnockbackPenalty: (steps) {
+                  g.stepBackPlatforms(steps);
+                },
+              );
+            },
+          },
+        ),
+        Positioned(
+          left: 12,
+          bottom: 16,
+          child: SafeArea(
+            child: Material(
+              color: Colors.white.withValues(alpha: 0.88),
+              shape: const CircleBorder(),
+              elevation: 2,
+              child: IconButton(
+                tooltip: 'Exit to Lobby',
+                icon: const Icon(Icons.exit_to_app_rounded, size: 20),
+                onPressed: _confirmQuitToLobby,
+              ),
             ),
           ),
         ),
-        data: (questions) {
-          _initGameIfNeeded(questions);
-          final game = _game!;
-
-          return Stack(
-            children: [
-              GameWidget<JumpLearnGame>(
-                key: ValueKey(_gameInstanceVersion),
-                game: game,
-                initialActiveOverlays: const [JumpLearnGame.hudOverlayId],
-                overlayBuilderMap: {
-                  JumpLearnGame.hudOverlayId: (_, g) => GameHudOverlay(game: g),
-                  JumpLearnGame.respawnOverlayId: (_, g) => RespawnBanner(
-                        penaltySeconds: g.fallPenaltyMs ~/ 1000,
-                        locale: g.locale,
-                      ),
-                  JumpLearnGame.quizOverlayId: (_, g) {
-                    if (_activeQuizQuestions.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
-                    return QuizOverlayDialog(
-                      key: ValueKey(_quizDialogKey),
-                      questions: _activeQuizQuestions,
-                      isPenaltyReanswer: _isPenaltyQuiz,
-                      onAnswerSubmitted: (isCorrect) {
-                        ref
-                            .read(gameSessionProvider.notifier)
-                            .recordAnswer(isCorrect: isCorrect);
-                      },
-                      onQuizCompleted: () {
-                        g.resumeAfterCorrectAnswer();
-                      },
-                      onReviveFailed: _restartFromBeginning,
-                    );
-                  },
-                },
-              ),
-              if (widget.roomCode != null)
-                Positioned(
-                  top: 66,
-                  left: 16,
-                  right: 16,
-                  child: SafeArea(
-                    child: RaceProgressHud(
-                      roomCode: widget.roomCode!,
-                      totalPlatforms: widget.totalPlatforms,
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+      ],
     );
   }
 }
