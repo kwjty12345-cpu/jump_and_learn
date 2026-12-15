@@ -1,14 +1,28 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jump_and_learn/core/models/app_models.dart';
 
+enum _CheckpointPenaltyType { retreat1, retreat2, freeze }
+
 class QuizOverlayDialog extends StatefulWidget {
   final List<QuestionModel> questions;
   final bool isPenaltyReanswer;
+  final int currentPlatformIndex;
   final VoidCallback onQuizCompleted;
   final VoidCallback? onReviveFailed;
+
+  /// 普通跳格答错抽中“退回 1 格 / 2 格”时触发（参数：退回格数 1 或 2）。
+  final ValueChanged<int>? onRetreatPenalty;
+
+  /// 普通跳格答错抽中“原地硬控 5–10 秒”时立即触发（参数：冰冻秒数），
+  /// 用于在冰冻期间恢复后台比赛计时器走秒。
+  final ValueChanged<int>? onFreezePenaltyStarted;
+
+  /// 冰冻倒计时结束且玩家点击继续后触发。
+  final VoidCallback? onFreezePenaltyCompleted;
 
   /// 玩家每次选择答案时触发（参数：是否答对）。
   /// 普通检查点和惩罚重答都会触发，可用 [isPenaltyReanswer] 在外部区分。
@@ -18,8 +32,12 @@ class QuizOverlayDialog extends StatefulWidget {
     super.key,
     required this.questions,
     this.isPenaltyReanswer = false,
+    this.currentPlatformIndex = 0,
     required this.onQuizCompleted,
     this.onReviveFailed,
+    this.onRetreatPenalty,
+    this.onFreezePenaltyStarted,
+    this.onFreezePenaltyCompleted,
     this.onAnswerSubmitted,
   });
 
@@ -39,7 +57,14 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
   static const Color _successGreen = Color(0xFF22C55E);
   static const Color _successDark = Color(0xFF166534);
   static const Color _errorCoral = Color(0xFFF43F5E);
+  static const Color _errorRed = Color(0xFFDC2626);
   static const Color _errorDark = Color(0xFF9F1239);
+  static const Color _retreatOrange = Color(0xFFF97316);
+  static const Color _retreatOrangeLight = Color(0xFFFB923C);
+  static const Color _freezeBlue = Color(0xFF0284C7);
+  static const Color _freezeCyan = Color(0xFF38BDF8);
+
+  final math.Random _random = math.Random();
 
   late final AnimationController _enterCtrl;
   late final AnimationController _shakeCtrl;
@@ -51,8 +76,16 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
   bool _hasSubmitted = false;
   bool _isCorrect = false;
 
+  // 普通跳格答错 -> 随机 3 选 1 惩罚状态
+  _CheckpointPenaltyType? _rolledPenalty;
+  int _freezeTotalSeconds = 0;
+  int _freezeRemainingMs = 0;
+  Timer? _freezeTimer;
+
   QuestionModel get _currentQuestion => widget.questions[_currentIndex];
   bool get _isLastQuestion => _currentIndex >= widget.questions.length - 1;
+  bool get _isFrozenPenalty => _rolledPenalty == _CheckpointPenaltyType.freeze;
+  bool get _isFreezeLocked => _isFrozenPenalty && _freezeRemainingMs > 0;
 
   @override
   void initState() {
@@ -74,6 +107,7 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
 
   @override
   void dispose() {
+    _freezeTimer?.cancel();
     _enterCtrl.dispose();
     _shakeCtrl.dispose();
     _confettiCtrl.dispose();
@@ -87,10 +121,31 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
     }
 
     final isCorrect = index == _currentQuestion.correctIndex;
+    _CheckpointPenaltyType? penalty;
+    int freezeSec = 0;
+
+    // 普通跳格答错 -> 随机抽取 3 种惩罚之一（退回 1 格 / 退回 2 格 / 原地硬控 5–10 秒）
+    if (!isCorrect && !widget.isPenaltyReanswer) {
+      final int roll = _random.nextInt(3);
+      if (roll == 0) {
+        penalty = _CheckpointPenaltyType.retreat1;
+      } else if (roll == 1) {
+        penalty = _CheckpointPenaltyType.retreat2;
+      } else {
+        penalty = _CheckpointPenaltyType.freeze;
+        freezeSec = 5 + _random.nextInt(6); // 5 ~ 10 秒
+      }
+    }
+
     setState(() {
       _selectedIndex = index;
       _hasSubmitted = true;
       _isCorrect = isCorrect;
+      _rolledPenalty = penalty;
+      if (penalty == _CheckpointPenaltyType.freeze) {
+        _freezeTotalSeconds = freezeSec;
+        _freezeRemainingMs = freezeSec * 1000;
+      }
     });
 
     if (isCorrect) {
@@ -102,11 +157,37 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
     }
 
     widget.onAnswerSubmitted?.call(isCorrect);
+
+    if (penalty == _CheckpointPenaltyType.freeze) {
+      _startFreezeCountdown(freezeSec);
+    }
+  }
+
+  void _startFreezeCountdown(int seconds) {
+    _freezeTimer?.cancel();
+    // 立即通知游戏引擎：硬控期间后台比赛计时器继续走秒
+    widget.onFreezePenaltyStarted?.call(seconds);
+
+    final Stopwatch sw = Stopwatch()..start();
+    final int totalMs = seconds * 1000;
+
+    _freezeTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final int remaining = math.max(0, totalMs - sw.elapsedMilliseconds);
+      setState(() => _freezeRemainingMs = remaining);
+      if (remaining <= 0) {
+        timer.cancel();
+      }
+    });
   }
 
   void _onActionPressed() {
-    if (!_hasSubmitted) return;
+    if (!_hasSubmitted || _isFreezeLocked) return;
 
+    // 1. 踩空掉落复活挑战
     if (widget.isPenaltyReanswer) {
       if (_isCorrect) {
         widget.onQuizCompleted();
@@ -116,7 +197,36 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
       return;
     }
 
+    // 2. 普通检查点答错 -> 执行对应随机惩罚
+    if (!_isCorrect && _rolledPenalty != null) {
+      switch (_rolledPenalty!) {
+        case _CheckpointPenaltyType.retreat1:
+          if (widget.onRetreatPenalty != null) {
+            widget.onRetreatPenalty!(1);
+          } else {
+            widget.onQuizCompleted();
+          }
+          return;
+        case _CheckpointPenaltyType.retreat2:
+          if (widget.onRetreatPenalty != null) {
+            widget.onRetreatPenalty!(2);
+          } else {
+            widget.onQuizCompleted();
+          }
+          return;
+        case _CheckpointPenaltyType.freeze:
+          if (widget.onFreezePenaltyCompleted != null) {
+            widget.onFreezePenaltyCompleted!();
+          } else {
+            widget.onQuizCompleted();
+          }
+          return;
+      }
+    }
+
+    // 3. 普通检查点答对
     if (!_isLastQuestion) {
+      _freezeTimer?.cancel();
       _confettiCtrl.reset();
       _shakeCtrl.reset();
       setState(() {
@@ -124,6 +234,9 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
         _selectedIndex = null;
         _hasSubmitted = false;
         _isCorrect = false;
+        _rolledPenalty = null;
+        _freezeTotalSeconds = 0;
+        _freezeRemainingMs = 0;
       });
     } else {
       widget.onQuizCompleted();
@@ -157,9 +270,10 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
         _onSelectOption(optionIdx);
         return KeyEventResult.handled;
       }
-    } else if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter ||
-        key == LogicalKeyboardKey.space) {
+    } else if (!_isFreezeLocked &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.space)) {
       _onActionPressed();
       return KeyEventResult.handled;
     }
@@ -172,6 +286,20 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
     }
     if (widget.isPenaltyReanswer) {
       return _isCorrect ? 'Revive & Continue' : 'Restart from Start';
+    }
+    if (!_isCorrect && _rolledPenalty != null) {
+      switch (_rolledPenalty!) {
+        case _CheckpointPenaltyType.retreat1:
+          return 'Step Back 1 Tile';
+        case _CheckpointPenaltyType.retreat2:
+          return 'Step Back 2 Tiles';
+        case _CheckpointPenaltyType.freeze:
+          if (_isFreezeLocked) {
+            final int secCeil = (_freezeRemainingMs / 1000.0).ceil();
+            return 'Frozen (${secCeil}s)...';
+          }
+          return 'Unfrozen · Continue';
+      }
     }
     return _isLastQuestion
         ? 'Continue'
@@ -188,12 +316,19 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
     final String correctLetter =
         String.fromCharCode(65 + _currentQuestion.correctIndex);
 
+    final Color? cardBorderColor = widget.isPenaltyReanswer
+        ? _errorRed.withValues(alpha: 0.85)
+        : _isFrozenPenalty
+            ? _freezeCyan.withValues(alpha: 0.90)
+            : null;
+
     final Widget dialogCard = ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: isMobile ? size.width : 540,
         maxHeight: size.height * (isMobile ? 0.86 : 0.88),
       ),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
         margin: isMobile
             ? EdgeInsets.zero
             : const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -202,9 +337,17 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
           borderRadius: isMobile
               ? const BorderRadius.vertical(top: Radius.circular(28))
               : BorderRadius.circular(24),
+          border: cardBorderColor != null
+              ? Border.all(color: cardBorderColor, width: 2.2)
+              : null,
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF1F2540).withValues(alpha: 0.16),
+              color: (widget.isPenaltyReanswer
+                      ? _errorRed
+                      : _isFrozenPenalty
+                          ? _freezeBlue
+                          : const Color(0xFF1F2540))
+                  .withValues(alpha: 0.22),
               blurRadius: 36,
               offset: const Offset(0, 14),
             ),
@@ -212,8 +355,8 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
         ),
         child: ClipRRect(
           borderRadius: isMobile
-              ? const BorderRadius.vertical(top: Radius.circular(28))
-              : BorderRadius.circular(24),
+              ? const BorderRadius.vertical(top: Radius.circular(26))
+              : BorderRadius.circular(22),
           child: Stack(
             children: [
               Column(
@@ -244,27 +387,28 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
                                 vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFFF7ED),
+                                color: const Color(0xFFFEF2F2),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: const Color(0xFFFDBA74),
+                                  color: const Color(0xFFFCA5A5),
+                                  width: 1.3,
                                 ),
                               ),
                               child: const Row(
                                 children: [
                                   Icon(
-                                    Icons.shield_rounded,
-                                    size: 18,
-                                    color: Color(0xFFEA580C),
+                                    Icons.warning_amber_rounded,
+                                    size: 20,
+                                    color: _errorRed,
                                   ),
                                   SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      'Answer correctly to revive on your platform, or restart from the beginning.',
+                                      'Answer correctly to keep your progress and revive on your previous platform — wrong answer resets you to Tile 1!',
                                       style: TextStyle(
-                                        color: Color(0xFF9A3412),
+                                        color: Color(0xFF991B1B),
                                         fontSize: 13,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w700,
                                         height: 1.35,
                                       ),
                                     ),
@@ -285,7 +429,7 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
                           ),
                           const SizedBox(height: 18),
 
-                          // Large option cards (min 56px height)
+                          // Large option cards (min 58px height)
                           ...List.generate(_currentQuestion.options.length,
                               (index) {
                             final bool isSelected = _selectedIndex == index;
@@ -330,9 +474,20 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
                             );
                           }),
 
-                          // Rich Feedback Card
+                          // Random Penalty Card (Retreat 1/2 or Blue Freeze Countdown)
+                          if (_hasSubmitted &&
+                              !_isCorrect &&
+                              !widget.isPenaltyReanswer &&
+                              _rolledPenalty != null) ...[
+                            const SizedBox(height: 4),
+                            _buildPenaltyCard(),
+                            const SizedBox(height: 10),
+                          ],
+
+                          // Rich Feedback Card (Answer & Explanation)
                           if (_hasSubmitted) ...[
-                            const SizedBox(height: 6),
+                            if (_isCorrect || widget.isPenaltyReanswer)
+                              const SizedBox(height: 6),
                             _buildFeedbackCard(correctLetter),
                           ],
                         ],
@@ -406,7 +561,10 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
         child: BackdropFilter(
           filter: _backdropBlur,
           child: Container(
-            color: const Color(0xFFEAF4FF).withValues(alpha: 0.36),
+            color: (widget.isPenaltyReanswer
+                    ? const Color(0xFF450A0A)
+                    : const Color(0xFFEAF4FF))
+                .withValues(alpha: widget.isPenaltyReanswer ? 0.42 : 0.36),
             child: SafeArea(
               bottom: !isMobile,
               child: Align(
@@ -425,15 +583,32 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
     final bool isRevive = widget.isPenaltyReanswer;
     final bool showCounter = widget.questions.length > 1;
 
-    return Container(
+    final List<Color> gradientColors = isRevive
+        ? const [Color(0xFFDC2626), Color(0xFFF43F5E)]
+        : _isFrozenPenalty
+            ? const [_freezeBlue, _freezeCyan]
+            : const [_primaryPink, _primaryPinkLight];
+
+    final IconData headerIcon = isRevive
+        ? Icons.warning_amber_rounded
+        : _isFrozenPenalty
+            ? Icons.ac_unit_rounded
+            : Icons.quiz_rounded;
+
+    final String headerTitle = isRevive
+        ? 'FALL REVIVE CHALLENGE'
+        : _isFrozenPenalty
+            ? 'FROZEN PENALTY'
+            : 'CHECKPOINT QUIZ';
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: isRevive
-              ? const [Color(0xFFF43F5E), Color(0xFFFB923C)]
-              : const [_primaryPink, _primaryPinkLight],
+          colors: gradientColors,
         ),
       ),
       child: Row(
@@ -445,9 +620,7 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              isRevive
-                  ? Icons.favorite_rounded
-                  : Icons.quiz_rounded,
+              headerIcon,
               color: Colors.white,
               size: 18,
             ),
@@ -455,12 +628,12 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              isRevive ? 'Fall Revive Challenge' : 'Checkpoint Quiz',
+              headerTitle,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 16,
+                fontSize: 15.5,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 0.2,
+                letterSpacing: 0.5,
               ),
             ),
           ),
@@ -485,25 +658,236 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
     );
   }
 
+  Widget _buildPenaltyCard() {
+    switch (_rolledPenalty!) {
+      case _CheckpointPenaltyType.retreat1:
+      case _CheckpointPenaltyType.retreat2:
+        final int tiles =
+            _rolledPenalty == _CheckpointPenaltyType.retreat1 ? 1 : 2;
+        final int targetTile = math.max(0, widget.currentPlatformIndex - tiles);
+        final int actualSteps = widget.currentPlatformIndex - targetTile;
+        final String badgeText = tiles == 1 ? '-1 Tile' : '-2 Tiles';
+        final String detail = actualSteps < tiles
+            ? 'Knocked back to the starting platform (Tile 0).'
+            : 'Your character will hop back $tiles ${tiles == 1 ? 'platform' : 'platforms'}.';
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF7ED),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _retreatOrange.withValues(alpha: 0.75),
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: _retreatOrange.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.undo_rounded,
+                  color: _retreatOrange,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'Random Penalty',
+                          style: TextStyle(
+                            color: Color(0xFF9A3412),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _retreatOrange,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            badgeText,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      detail,
+                      style: const TextStyle(
+                        color: Color(0xFF9A3412),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case _CheckpointPenaltyType.freeze:
+        final double progress = _freezeTotalSeconds > 0
+            ? (_freezeRemainingMs / (_freezeTotalSeconds * 1000))
+                .clamp(0.0, 1.0)
+            : 0.0;
+        final String secText = (_freezeRemainingMs / 1000.0).toStringAsFixed(1);
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFE0F2FE), Color(0xFFF0F9FF)],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _freezeCyan,
+              width: 1.6,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: _freezeBlue.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.ac_unit_rounded,
+                      color: _freezeBlue,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isFreezeLocked
+                              ? 'Frozen for ${_freezeTotalSeconds}s!'
+                              : 'Freeze Expired!',
+                          style: const TextStyle(
+                            color: Color(0xFF075985),
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _isFreezeLocked
+                              ? 'Continue is locked while the race timer keeps running.'
+                              : 'Ice thawed — tap Continue to get back in the race.',
+                          style: const TextStyle(
+                            color: Color(0xFF0369A1),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_isFreezeLocked)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _freezeBlue,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${secText}s',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 9,
+                  backgroundColor: _freezeBlue.withValues(alpha: 0.16),
+                  valueColor: const AlwaysStoppedAnimation<Color>(_freezeBlue),
+                ),
+              ),
+            ],
+          ),
+        );
+    }
+  }
+
   Widget _buildFeedbackCard(String correctLetter) {
     final bool isReviveFail = widget.isPenaltyReanswer && !_isCorrect;
     final Color bg = _isCorrect
         ? const Color(0xFFECFDF5)
-        : const Color(0xFFFFF7ED);
+        : isReviveFail
+            ? const Color(0xFFFEF2F2)
+            : const Color(0xFFF8FAFC);
     final Color border = _isCorrect
         ? const Color(0xFF86EFAC)
-        : const Color(0xFFFDBA74);
-    final Color titleColor = _isCorrect ? _successDark : _errorDark;
+        : isReviveFail
+            ? const Color(0xFFFCA5A5)
+            : const Color(0xFFCBD5E1);
+    final Color titleColor = _isCorrect
+        ? _successDark
+        : isReviveFail
+            ? const Color(0xFF991B1B)
+            : _errorDark;
     final IconData icon = _isCorrect
         ? Icons.check_circle_rounded
-        : Icons.info_rounded;
-    final Color iconColor = _isCorrect ? _successGreen : _errorCoral;
+        : isReviveFail
+            ? Icons.restart_alt_rounded
+            : Icons.info_rounded;
+    final Color iconColor = _isCorrect
+        ? _successGreen
+        : isReviveFail
+            ? _errorRed
+            : _errorCoral;
 
     final String headline = _isCorrect
-        ? 'Great job! Spot on.'
+        ? (widget.isPenaltyReanswer
+            ? 'Revived! Your progress is saved.'
+            : 'Great job! Spot on.')
         : isReviveFail
-            ? 'Revive missed — correct answer is $correctLetter.'
-            : 'Keep going! The correct answer is $correctLetter.';
+            ? 'Revive failed — correct answer is $correctLetter. Returning to Tile 1.'
+            : 'The correct answer is $correctLetter.';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -557,13 +941,38 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
   }
 
   Widget _buildPrimaryActionButton() {
-    final bool enabled = _hasSubmitted;
+    final bool enabled = _hasSubmitted && !_isFreezeLocked;
     final bool isDanger = widget.isPenaltyReanswer && !_isCorrect && enabled;
-    final List<Color> gradientColors = !enabled
-        ? const [Color(0xFFE2E8F0), Color(0xFFE2E8F0)]
-        : isDanger
-            ? const [Color(0xFFF43F5E), Color(0xFFE11D48)]
-            : const [_primaryPink, _primaryPinkLight];
+    final bool isRetreat = !_isCorrect &&
+        !widget.isPenaltyReanswer &&
+        (_rolledPenalty == _CheckpointPenaltyType.retreat1 ||
+            _rolledPenalty == _CheckpointPenaltyType.retreat2);
+
+    final List<Color> gradientColors = _isFreezeLocked
+        ? const [Color(0xFFBAE6FD), Color(0xFF7DD3FC)]
+        : !enabled
+            ? const [Color(0xFFE2E8F0), Color(0xFFE2E8F0)]
+            : isDanger
+                ? const [_errorRed, _errorCoral]
+                : isRetreat
+                    ? const [_retreatOrange, _retreatOrangeLight]
+                    : _isFrozenPenalty
+                        ? const [_freezeBlue, _freezeCyan]
+                        : const [_primaryPink, _primaryPinkLight];
+
+    final Color shadowColor = isDanger
+        ? _errorRed
+        : isRetreat
+            ? _retreatOrange
+            : _isFrozenPenalty
+                ? _freezeBlue
+                : _primaryPink;
+
+    final Color textColor = _isFreezeLocked
+        ? const Color(0xFF075985)
+        : enabled
+            ? Colors.white
+            : _mutedInk;
 
     return Semantics(
       button: true,
@@ -578,8 +987,7 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
           boxShadow: enabled
               ? [
                   BoxShadow(
-                    color: (isDanger ? _errorCoral : _primaryPink)
-                        .withValues(alpha: 0.34),
+                    color: shadowColor.withValues(alpha: 0.34),
                     blurRadius: 16,
                     offset: const Offset(0, 6),
                   ),
@@ -595,10 +1003,18 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_isFreezeLocked) ...[
+                    const Icon(
+                      Icons.ac_unit_rounded,
+                      size: 18,
+                      color: Color(0xFF075985),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Text(
                     _getButtonText(),
                     style: TextStyle(
-                      color: enabled ? Colors.white : _mutedInk,
+                      color: textColor,
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.2,
@@ -606,8 +1022,12 @@ class _QuizOverlayDialogState extends State<QuizOverlayDialog>
                   ),
                   if (enabled) ...[
                     const SizedBox(width: 8),
-                    const Icon(
-                      Icons.arrow_forward_rounded,
+                    Icon(
+                      isRetreat
+                          ? Icons.undo_rounded
+                          : isDanger
+                              ? Icons.restart_alt_rounded
+                              : Icons.arrow_forward_rounded,
                       size: 19,
                       color: Colors.white,
                     ),

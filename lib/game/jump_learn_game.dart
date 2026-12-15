@@ -7,6 +7,7 @@ import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'components/charge_indicator.dart';
+import 'components/ghost_player_component.dart';
 import 'components/platform_component.dart';
 import 'components/player_component.dart';
 import 'physics/isometric_math.dart';
@@ -17,6 +18,7 @@ enum GamePhase {
   jumping,
   falling,
   respawning,
+  retreating,
   answeringQuiz,
   finished,
 }
@@ -38,6 +40,8 @@ class GameStrings {
       ? '+$sec 秒罚时 · 正在返回上一平台重答'
       : '+${sec}s penalty · Returning to previous platform';
   String penaltyToast(int sec) => _zh ? '+$sec秒 罚时' : '+${sec}s Penalty';
+  String retreatToast(int tiles) => tiles == 1 ? '-1 Tile' : '-$tiles Tiles';
+  String freezeToast(int sec) => _zh ? '冰冻 ${sec}s' : 'FROZEN ${sec}s';
   String perfectToast(int streak) => streak > 1 ? 'PERFECT ×$streak' : 'PERFECT!';
   String streakBadge(int streak) =>
       _zh ? '完美连击 ×$streak' : 'PERFECT ×$streak';
@@ -47,6 +51,22 @@ class GameStrings {
 enum _LandingOutcome { nextPlatform, currentPlatform, gapFall }
 
 enum _SpacingTier { near, medium, far }
+
+class _PlatformRecord {
+  final int index;
+  final double wx;
+  final double wy;
+  final double halfSize;
+  final bool isFinish;
+
+  const _PlatformRecord({
+    required this.index,
+    required this.wx,
+    required this.wy,
+    required this.halfSize,
+    required this.isFinish,
+  });
+}
 
 class _FadingAudio {
   final AudioPlayer player;
@@ -129,6 +149,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   static const double _minJumpDistance = 58.0;
   static const double _maxJumpDistance = 410.0;
   static const double _jumpDuration = 0.45;
+  static const double _retreatHopDuration = 0.36;
   static const double _fallDuration = 0.45;
   static const double _fallBufferPause = 0.40;
   static const double _respawnDropDuration = 0.44;
@@ -165,6 +186,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       ValueNotifier<GamePhase>(GamePhase.readyToJump);
 
   final List<PlatformComponent> _platforms = [];
+  final Map<int, _PlatformRecord> _platformHistory = {};
   final List<_SpacingTier> _recentTiers = [];
   final List<bool> _recentUpRight = [];
   late PlayerComponent _player;
@@ -172,10 +194,19 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   late JumpTrajectoryPreview _trajectoryPreview;
   late _PathGuideComponent _pathGuide;
 
+  // 多人模式对手半透明幽灵（纯视觉，不参与任何碰撞）
+  GhostPlayerComponent? _opponentGhost;
+  bool _hasOpponent = false;
+  int _opponentPlatformIndex = 0;
+  bool _opponentIsRespawning = false;
+  bool _opponentIsConnected = true;
+  String _opponentName = 'Opponent';
+
   bool _isMuted;
   bool _audioInitialized = false;
   bool _hasStartedTimer = false;
   bool _pausedByLifecycle = false;
+  bool _isFreezePenaltyActive = false;
   int _chargePlayToken = 0;
   AudioPlayer? _activeChargePlayer;
 
@@ -197,6 +228,17 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   double _jumpTargetWy = 0.0;
   double _jumpPeakHeight = 115.0;
   double _jumpSpinSign = 1.0;
+
+  // 退格惩罚逐格跳回状态
+  final List<int> _retreatQueue = [];
+  int? _retreatFinalIndex;
+  int _retreatHopTargetIndex = 0;
+  double _retreatElapsed = 0.0;
+  double _retreatStartWx = 0.0;
+  double _retreatStartWy = 0.0;
+  double _retreatTargetWx = 0.0;
+  double _retreatTargetWy = 0.0;
+  double _retreatSpinSign = -1.0;
 
   double _fallElapsed = 0.0;
   double _respawnElapsed = 0.0;
@@ -221,15 +263,18 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   int get totalGameplayTimeMs =>
       _stopwatch.elapsedMilliseconds + stats.penaltyTimeMs;
 
-  PlatformComponent get _currentPlatform =>
-      _platforms.firstWhere((p) => p.index == currentPlatformIndex);
-
-  PlatformComponent? get _nextPlatform {
+  PlatformComponent? _findPlatform(int index) {
     for (final p in _platforms) {
-      if (p.index == currentPlatformIndex + 1) return p;
+      if (p.index == index) return p;
     }
     return null;
   }
+
+  PlatformComponent get _currentPlatform =>
+      _findPlatform(currentPlatformIndex) ?? _platforms.first;
+
+  PlatformComponent? get _nextPlatform =>
+      _findPlatform(currentPlatformIndex + 1);
 
   @override
   Color backgroundColor() => const Color(0xFFA8D8FF);
@@ -261,6 +306,16 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     _trajectoryPreview = JumpTrajectoryPreview();
     world.addAll([_trajectoryPreview, _player, _chargeIndicator]);
 
+    if (_hasOpponent) {
+      _applyOpponentSync(
+        platformIndex: _opponentPlatformIndex,
+        isRespawning: _opponentIsRespawning,
+        isConnected: _opponentIsConnected,
+        displayName: _opponentName,
+        immediate: true,
+      );
+    }
+
     _updateCameraTarget(snapImmediately: true);
   }
 
@@ -282,7 +337,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     } else if (_pausedByLifecycle) {
       _pausedByLifecycle = false;
       if (_hasStartedTimer &&
-          phase != GamePhase.answeringQuiz &&
+          (phase != GamePhase.answeringQuiz || _isFreezePenaltyActive) &&
           phase != GamePhase.finished) {
         _stopwatch.start();
       }
@@ -328,7 +383,12 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
         }
       }
       final List<String> toPreload = [
-        _sfxCharge, _sfxJump, _sfxLand, _sfxPerfect, _sfxFail, _sfxCorrect,
+        _sfxCharge,
+        _sfxJump,
+        _sfxLand,
+        _sfxPerfect,
+        _sfxFail,
+        _sfxCorrect,
       ].where(_availableAudioFiles.contains).toList();
       if (toPreload.isNotEmpty) {
         await FlameAudio.audioCache.loadAll(toPreload);
@@ -339,10 +399,17 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   Future<void> _initAudioOnFirstGesture() async {
     if (_audioInitialized) return;
     _audioInitialized = true;
-    for (final String f in [_sfxJump, _sfxLand, _sfxPerfect, _sfxFail, _sfxCorrect]) {
+    for (final String f in [
+      _sfxJump,
+      _sfxLand,
+      _sfxPerfect,
+      _sfxFail,
+      _sfxCorrect,
+    ]) {
       if (!_availableAudioFiles.contains(f)) continue;
       try {
-        _sfxPools[f] = await FlameAudio.createPool(f, minPlayers: 1, maxPlayers: 4);
+        _sfxPools[f] =
+            await FlameAudio.createPool(f, minPlayers: 1, maxPlayers: 4);
       } catch (_) {}
     }
   }
@@ -391,10 +458,13 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       if (item.remainingSec <= 0.0 || _isMuted) {
         _fadingChargePlayers.removeAt(i);
         item.player.setVolume(0.0).catchError((_) {});
-        item.player.stop().then((_) => item.player.dispose()).catchError((_) {});
+        item.player
+            .stop()
+            .then((_) => item.player.dispose())
+            .catchError((_) {});
       } else {
-        final double vol =
-            item.startVolume * (item.remainingSec / _chargeFadeOutSec).clamp(0.0, 1.0);
+        final double vol = item.startVolume *
+            (item.remainingSec / _chargeFadeOutSec).clamp(0.0, 1.0);
         item.player.setVolume(vol).catchError((_) {});
       }
     }
@@ -433,12 +503,26 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     FlameAudio.play(_sfxPerfect, volume: _volPerfect).then((player) async {
       try {
         await player.setPlaybackRate(pitch);
-        player.onPlayerComplete.first.then((_) => player.dispose()).catchError((_) {});
+        player.onPlayerComplete.first
+            .then((_) => player.dispose())
+            .catchError((_) {});
       } catch (_) {}
     }).catchError((_) {});
   }
 
   // ==================== Input & State Guard ====================
+
+  void _clearInputState() {
+    _fadeOutActiveChargeSound();
+    _chargeElapsedSec = 0.0;
+    _pressConsumed = false;
+    _isDragging = false;
+    _pendingTapCancel = false;
+    _chargeIndicator
+      ..visible = false
+      ..charge01 = 0.0;
+    _trajectoryPreview.visible = false;
+  }
 
   void _beginCharge() {
     if (phase != GamePhase.readyToJump || _pressConsumed) return;
@@ -458,14 +542,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void _cancelCharge() {
-    _fadeOutActiveChargeSound();
-    _chargeElapsedSec = 0.0;
-    _isDragging = false;
-    _pendingTapCancel = false;
-    _pressConsumed = false;
-    _chargeIndicator.visible = false;
-    _chargeIndicator.charge01 = 0.0;
-    _trajectoryPreview.visible = false;
+    _clearInputState();
     if (phase == GamePhase.charging) {
       _player.resetPose();
       _phase = GamePhase.readyToJump;
@@ -522,17 +599,264 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void resumeAfterCorrectAnswer() {
+    _isFreezePenaltyActive = false;
     _playPooledSfx(_sfxCorrect, volume: _volCorrect);
     HapticFeedback.lightImpact();
     _player.triggerCelebrate();
     _hideOverlay(quizOverlayId);
-    _chargeElapsedSec = 0.0;
-    _pressConsumed = false;
-    _chargeIndicator.visible = false;
-    _chargeIndicator.charge01 = 0.0;
+    _clearInputState();
     if (phase == GamePhase.answeringQuiz) {
-      if (pauseTimerDuringQuiz && _hasStartedTimer) _stopwatch.start();
+      if (pauseTimerDuringQuiz && _hasStartedTimer && !_stopwatch.isRunning) {
+        _stopwatch.start();
+      }
       _phase = GamePhase.readyToJump;
+    }
+  }
+
+  /// 普通跳格答错 -> 抽中“原地硬控 5–10 秒”惩罚时立即调用：
+  /// 后台比赛计时器立刻恢复走秒，弹窗保持显示蓝色冰冻倒计时。
+  void startFreezePenalty(int seconds) {
+    _isFreezePenaltyActive = true;
+    stats.currentPerfectStreak = 0;
+    perfectStreakNotifier.value = 0;
+    _playPooledSfx(_sfxFail, volume: _volFail);
+    HapticFeedback.heavyImpact();
+
+    world.add(FloatingFeedbackText(
+      startPosition: _player.groundScreenPos + Vector2(0, -86),
+      text: _strings.freezeToast(seconds),
+      color: const Color(0xFF38BDF8),
+    ));
+
+    if (_hasStartedTimer && !_stopwatch.isRunning) {
+      _stopwatch.start();
+    }
+  }
+
+  /// 冰冻倒计时结束并点击继续后调用。
+  void resumeAfterFreezePenalty() {
+    _isFreezePenaltyActive = false;
+    _hideOverlay(quizOverlayId);
+    _clearInputState();
+    if (phase == GamePhase.answeringQuiz) {
+      if (_hasStartedTimer && !_stopwatch.isRunning) {
+        _stopwatch.start();
+      }
+      _phase = GamePhase.readyToJump;
+    }
+  }
+
+  /// 多人模式同步对手实时位置（半透明幽灵，无任何物理碰撞）
+  void syncOpponentState({
+    required int platformIndex,
+    required bool isRespawning,
+    bool isConnected = true,
+    String? displayName,
+  }) {
+    final int clampedIndex = isEndless
+        ? math.max(0, platformIndex)
+        : platformIndex.clamp(0, totalPlatforms);
+
+    _hasOpponent = true;
+    _opponentPlatformIndex = clampedIndex;
+    _opponentIsRespawning = isRespawning;
+    _opponentIsConnected = isConnected;
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      _opponentName = displayName.trim();
+    }
+
+    if (!isLoaded) return;
+    _applyOpponentSync(
+      platformIndex: clampedIndex,
+      isRespawning: isRespawning,
+      isConnected: isConnected,
+      displayName: _opponentName,
+      immediate: _opponentGhost == null,
+    );
+  }
+
+  void clearOpponentGhost() {
+    _hasOpponent = false;
+    _opponentGhost?.removeFromParent();
+    _opponentGhost = null;
+  }
+
+  void _applyOpponentSync({
+    required int platformIndex,
+    required bool isRespawning,
+    required bool isConnected,
+    required String displayName,
+    required bool immediate,
+  }) {
+    // 若对手领先，提前生成到对手所在平台，确保幽灵有落点
+    _ensurePlatformsUpTo(math.max(currentPlatformIndex + 3, platformIndex));
+    final PlatformComponent targetPlatform =
+        _ensurePlatformExists(platformIndex);
+    final bool sharePlatform = platformIndex == currentPlatformIndex;
+
+    if (_opponentGhost == null) {
+      _opponentGhost = GhostPlayerComponent(displayName: displayName);
+      world.add(_opponentGhost!);
+    }
+
+    final GhostPlayerComponent ghost = _opponentGhost!;
+    ghost
+      ..displayName = displayName
+      ..isRespawning = isRespawning
+      ..isConnected = isConnected;
+
+    if (immediate) {
+      ghost.snapTo(
+        targetPlatform.wx,
+        targetPlatform.wy,
+        sharePlatform: sharePlatform,
+      );
+    } else {
+      ghost.hopTo(
+        targetPlatform.wx,
+        targetPlatform.wy,
+        sharePlatform: sharePlatform,
+      );
+    }
+
+    _syncOpponentDepthAndOffset();
+  }
+
+  void _syncOpponentDepthAndOffset() {
+    final GhostPlayerComponent? ghost = _opponentGhost;
+    if (ghost == null) return;
+
+    final bool sharePlatform = _opponentPlatformIndex == currentPlatformIndex;
+    ghost.setSharedPlatformOffset(sharePlatform);
+
+    final PlatformComponent? oppPlatform =
+        _findPlatform(_opponentPlatformIndex);
+    if (sharePlatform) {
+      final int minAbovePlatform =
+          oppPlatform != null ? oppPlatform.priority + 1 : 0;
+      ghost.priority = math.max(minAbovePlatform, _player.priority - 1);
+    } else if (oppPlatform != null) {
+      ghost.priority = oppPlatform.priority + (ghost.isHopping ? 2 : 1);
+    }
+  }
+
+  /// 普通跳格答错 -> 抽中“退回 1 格”或“退回 2 格”惩罚时调用：
+  /// 2.5D 角色在场景中实际向后退跳（最低退回起点第 0 格），进度条与镜头平滑拉回，并飘出橙色 -1 Tile / -2 Tiles 提示。
+  void applyWrongAnswerRetreat(int steps) {
+    _isFreezePenaltyActive = false;
+    _hideOverlay(quizOverlayId);
+    _clearInputState();
+
+    final int targetIndex = math.max(0, currentPlatformIndex - steps);
+    final int actualRetreat = currentPlatformIndex - targetIndex;
+
+    stats.currentPerfectStreak = 0;
+    perfectStreakNotifier.value = 0;
+
+    if (actualRetreat <= 0) {
+      if (pauseTimerDuringQuiz && _hasStartedTimer && !_stopwatch.isRunning) {
+        _stopwatch.start();
+      }
+      _phase = GamePhase.readyToJump;
+      return;
+    }
+
+    // 恢复沿途与后方可能已被 prune 的平台，保证退回路径与引导点完整
+    final int minVisible = math.max(0, targetIndex - 1);
+    for (int idx = currentPlatformIndex - 1; idx >= minVisible; idx--) {
+      _ensurePlatformExists(idx);
+    }
+
+    _retreatQueue.clear();
+    for (int idx = currentPlatformIndex - 1; idx >= targetIndex; idx--) {
+      _retreatQueue.add(idx);
+    }
+    _retreatFinalIndex = targetIndex;
+
+    // 飘出橙色 -1 Tile / -2 Tiles 提示
+    world.add(FloatingFeedbackText(
+      startPosition: _player.groundScreenPos + Vector2(0, -86),
+      text: _strings.retreatToast(actualRetreat),
+      color: const Color(0xFFF97316),
+    ));
+
+    _playPooledSfx(_sfxFail, volume: _volFail);
+    HapticFeedback.mediumImpact();
+
+    if (pauseTimerDuringQuiz && _hasStartedTimer && !_stopwatch.isRunning) {
+      _stopwatch.start();
+    }
+
+    _beginNextRetreatHop();
+  }
+
+  void _beginNextRetreatHop() {
+    if (_retreatQueue.isEmpty) {
+      _retreatFinalIndex = null;
+      _syncTargetPlatformGlow();
+      _phase = GamePhase.readyToJump;
+      return;
+    }
+
+    final int nextTargetIdx = _retreatQueue.removeAt(0);
+    final PlatformComponent dest = _ensurePlatformExists(nextTargetIdx);
+
+    _retreatHopTargetIndex = nextTargetIdx;
+    _retreatElapsed = 0.0;
+    _retreatStartWx = _player.wx;
+    _retreatStartWy = _player.wy;
+    _retreatTargetWx = dest.wx;
+    _retreatTargetWy = dest.wy;
+
+    final double dx = _retreatTargetWx - _retreatStartWx;
+    final double dy = _retreatTargetWy - _retreatStartWy;
+    _retreatSpinSign = (dx - dy) >= 0 ? 1.0 : -1.0;
+
+    _player.resetPose();
+    _phase = GamePhase.retreating;
+    _updateCameraTarget();
+  }
+
+  void _stepRetreating(double dt) {
+    _retreatElapsed += dt;
+    final double t = (_retreatElapsed / _retreatHopDuration).clamp(0.0, 1.0);
+    _player.applyJumpPose(
+      startWx: _retreatStartWx,
+      startWy: _retreatStartWy,
+      targetWx: _retreatTargetWx,
+      targetWy: _retreatTargetWy,
+      peakHeight: 78.0,
+      t: t,
+      spinSign: _retreatSpinSign,
+    );
+
+    if (t >= 1.0) {
+      final PlatformComponent dest =
+          _ensurePlatformExists(_retreatHopTargetIndex);
+      _player
+        ..wx = dest.wx
+        ..wy = dest.wy
+        ..wz = 0.0
+        ..airRotation = 0.0
+        ..airScale = 1.0
+        ..syncTransform()
+        ..triggerLandRebound();
+      dest.triggerLandBounce();
+
+      currentPlatformIndex = dest.index;
+      progressNotifier.value = currentPlatformIndex;
+      onProgressChanged(currentPlatformIndex);
+      _syncTargetPlatformGlow();
+
+      _playPooledSfx(_sfxLand, volume: _volLand * 0.85);
+      HapticFeedback.lightImpact();
+
+      if (_retreatQueue.isNotEmpty) {
+        _beginNextRetreatHop();
+      } else {
+        _retreatFinalIndex = null;
+        _phase = GamePhase.readyToJump;
+      }
     }
   }
 
@@ -556,6 +880,10 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     while (_physicsAccumulator >= _fixedStep) {
       _stepPhysics(_fixedStep);
       _physicsAccumulator -= _fixedStep;
+    }
+
+    if (_opponentGhost != null) {
+      _syncOpponentDepthAndOffset();
     }
 
     _updateCameraTarget();
@@ -586,6 +914,8 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
         _stepFalling(dt);
       case GamePhase.respawning:
         _stepRespawning(dt);
+      case GamePhase.retreating:
+        _stepRetreating(dt);
       case GamePhase.readyToJump:
       case GamePhase.answeringQuiz:
       case GamePhase.finished:
@@ -687,10 +1017,12 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
   (_LandingOutcome, bool) _classifyLandingPoint(double px, double py) {
     final PlatformComponent? next = _nextPlatform;
-    if (next != null && next.containsGroundPoint(px, py, tolerance: _edgeTolerance)) {
+    if (next != null &&
+        next.containsGroundPoint(px, py, tolerance: _edgeTolerance)) {
       return (_LandingOutcome.nextPlatform, next.isNearCenter(px, py));
     }
-    if (_currentPlatform.containsGroundPoint(px, py, tolerance: _edgeTolerance)) {
+    if (_currentPlatform.containsGroundPoint(px, py,
+        tolerance: _edgeTolerance)) {
       return (_LandingOutcome.currentPlatform, false);
     }
     return (_LandingOutcome.gapFall, false);
@@ -781,15 +1113,8 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void _enterQuizPhase({required bool isPenaltyReanswer}) {
-    _fadeOutActiveChargeSound();
-    _chargeElapsedSec = 0.0;
-    _pressConsumed = false;
-    _isDragging = false;
-    _pendingTapCancel = false;
-    _chargeIndicator
-      ..visible = false
-      ..charge01 = 0.0;
-    _trajectoryPreview.visible = false;
+    _isFreezePenaltyActive = false;
+    _clearInputState();
 
     if (pauseTimerDuringQuiz) _stopwatch.stop();
     _phase = GamePhase.answeringQuiz;
@@ -805,15 +1130,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     stats.fallsPerPlatform[currentPlatformIndex] =
         (stats.fallsPerPlatform[currentPlatformIndex] ?? 0) + 1;
 
-    _fadeOutActiveChargeSound();
-    _chargeElapsedSec = 0.0;
-    _pressConsumed = false;
-    _isDragging = false;
-    _pendingTapCancel = false;
-    _chargeIndicator
-      ..visible = false
-      ..charge01 = 0.0;
-    _trajectoryPreview.visible = false;
+    _clearInputState();
 
     _phase = GamePhase.falling;
     _fallElapsed = 0.0;
@@ -878,22 +1195,52 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   // ==================== Seeded Tiered Spawning & DDA ====================
 
   void _ensureUpcomingPlatforms({bool staggerInitial = false}) {
+    final int targetMax = _hasOpponent
+        ? math.max(currentPlatformIndex + 3, _opponentPlatformIndex)
+        : currentPlatformIndex + 3;
+    _ensurePlatformsUpTo(targetMax, staggerInitial: staggerInitial);
+  }
+
+  void _ensurePlatformsUpTo(int targetIndex, {bool staggerInitial = false}) {
     int spawnOrder = 1;
     while ((isEndless || _platforms.last.index < totalPlatforms) &&
-        _platforms.last.index < currentPlatformIndex + 3) {
+        _platforms.last.index < targetIndex) {
       _spawnNextPlatform(entryDelay: staggerInitial ? spawnOrder * 0.08 : 0.0);
       spawnOrder++;
     }
   }
 
+  PlatformComponent _ensurePlatformExists(int index) {
+    final existing = _findPlatform(index);
+    if (existing != null) return existing;
+
+    final record = _platformHistory[index];
+    if (record == null) return _currentPlatform;
+
+    final restored = PlatformComponent(
+      index: record.index,
+      wx: record.wx,
+      wy: record.wy,
+      halfSize: record.halfSize,
+      isFinish: record.isFinish,
+      entryDelay: 0.0,
+    );
+    _platforms.add(restored);
+    _platforms.sort((a, b) => a.index.compareTo(b.index));
+    world.add(restored);
+    return restored;
+  }
+
   void _syncTargetPlatformGlow() {
     for (final p in _platforms) {
-      p.isTarget = p.index == currentPlatformIndex + 1 && phase != GamePhase.finished;
+      p.isTarget =
+          p.index == currentPlatformIndex + 1 && phase != GamePhase.finished;
       p.isCurrent = p.index == currentPlatformIndex;
       p.isCompleted = p.index < currentPlatformIndex ||
           (phase == GamePhase.finished && p.index <= currentPlatformIndex);
       p.distanceFromPlayer = (p.index - currentPlatformIndex).abs();
     }
+    _syncOpponentDepthAndOffset();
   }
 
   _SpacingTier _pickNextSpacingTier(int nextIndex) {
@@ -901,7 +1248,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     if (nextIndex == 2) return _SpacingTier.medium;
 
     if (_consecutiveFalls >= 2) {
-      return _random.nextDouble() < 0.65 ? _SpacingTier.near : _SpacingTier.medium;
+      return _random.nextDouble() < 0.65
+          ? _SpacingTier.near
+          : _SpacingTier.medium;
     }
 
     final bool forbidFar = _recentTiers.length >= 2 &&
@@ -914,8 +1263,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
     for (int i = 0; i < 8; i++) {
       final double r = _random.nextDouble();
-      final _SpacingTier cand =
-          r < 0.30 ? _SpacingTier.near : (r < 0.76 ? _SpacingTier.medium : _SpacingTier.far);
+      final _SpacingTier cand = r < 0.30
+          ? _SpacingTier.near
+          : (r < 0.76 ? _SpacingTier.medium : _SpacingTier.far);
       if (forbidFar && cand == _SpacingTier.far) continue;
       if (forbidSame != null && cand == forbidSame) continue;
       return cand;
@@ -948,7 +1298,8 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       _SpacingTier.medium => 0.85 + _random.nextDouble() * 0.35,
       _SpacingTier.far => 1.45 + _random.nextDouble() * 0.40,
     };
-    final double spacing = (sumHalf + sumHalf * gapRatio).clamp(sumHalf + 36.0, 328.0);
+    final double spacing =
+        (sumHalf + sumHalf * gapRatio).clamp(sumHalf + 36.0, 328.0);
 
     final bool goUpRight = _pickNextGoUpRight(nextIdx);
     _recentUpRight.add(goUpRight);
@@ -981,19 +1332,31 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     bool isFinish = false,
     double entryDelay = 0.0,
   }) {
+    final double resolvedHalf =
+        halfSizeOverride ?? _platformHalfSizeForIndex(index, isFinish);
+    _platformHistory[index] = _PlatformRecord(
+      index: index,
+      wx: wx,
+      wy: wy,
+      halfSize: resolvedHalf,
+      isFinish: isFinish,
+    );
     return PlatformComponent(
       index: index,
       wx: wx,
       wy: wy,
-      halfSize: halfSizeOverride ?? _platformHalfSizeForIndex(index, isFinish),
+      halfSize: resolvedHalf,
       isFinish: isFinish,
       entryDelay: entryDelay,
     );
   }
 
   void _pruneOldPlatforms() {
+    final int minKeep = _hasOpponent
+        ? math.min(currentPlatformIndex, _opponentPlatformIndex) - 3
+        : currentPlatformIndex - 3;
     final List<PlatformComponent> old =
-        _platforms.where((p) => p.index < currentPlatformIndex - 3).toList();
+        _platforms.where((p) => p.index < minKeep).toList();
     for (final p in old) {
       p.removeFromParent();
       _platforms.remove(p);
@@ -1001,8 +1364,15 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void _updateCameraTarget({bool snapImmediately = false}) {
-    final PlatformComponent cur = _currentPlatform;
-    final PlatformComponent? next = _nextPlatform;
+    final PlatformComponent cur =
+        (phase == GamePhase.retreating && _retreatFinalIndex != null)
+            ? (_findPlatform(_retreatFinalIndex!) ?? _currentPlatform)
+            : _currentPlatform;
+    final PlatformComponent? next =
+        (phase == GamePhase.retreating && _retreatFinalIndex != null)
+            ? _findPlatform(_retreatFinalIndex! + 1)
+            : _nextPlatform;
+
     final double w = size.x > 0 ? size.x : 800.0;
     final double h = size.y > 0 ? size.y : 640.0;
     final Vector2 curPos = IsometricMath.worldToScreen(cur.wx, cur.wy);
@@ -1149,7 +1519,6 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
   final Paint _cloudPaint = Paint();
   final Paint _sparklePaint = Paint();
 
-  // Slightly richer sky tones so pure-white platforms stand out cleanly
   static const List<Color> _morning = [
     Color(0xFF9CD0FF),
     Color(0xFFD2EAFF),
@@ -1171,22 +1540,21 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
     await super.onLoad();
     final math.Random rng = math.Random(108);
 
-    // Keep soft clouds tucked in the upper sky & lower horizon bands
-    // so they never visually collide with white platforms in the center playfield
     const List<double> cloudBands = [0.09, 0.16, 0.21, 0.82, 0.89, 0.94];
     for (int i = 0; i < cloudBands.length; i++) {
       final bool isLower = i >= 3;
       _clouds.add(_SkyCloud(
         nx: ((i % 3) / 3.0) + rng.nextDouble() * 0.22,
         ny: cloudBands[i],
-        scale: isLower ? (0.95 + rng.nextDouble() * 0.35) : (0.65 + rng.nextDouble() * 0.25),
+        scale: isLower
+            ? (0.95 + rng.nextDouble() * 0.35)
+            : (0.65 + rng.nextDouble() * 0.25),
         speed: isLower ? 0.011 : 0.006,
         parallax: isLower ? 0.045 : 0.022,
         alpha: isLower ? 0.30 : 0.26,
       ));
     }
 
-    // 18 subtle crisp white/warm-gold rising light motes (clean, never muddy)
     for (int i = 0; i < 18; i++) {
       _sparkles.add(_RisingSparkle(
         nx: rng.nextDouble(),
@@ -1254,7 +1622,6 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
     final Rect rect = Rect.fromLTWH(0, 0, w, h);
     final List<Color> colors = _currentSkyColors();
 
-    // 1. Multi-stop crisp sky gradient
     _skyPaint.shader = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
@@ -1263,7 +1630,6 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
     ).createShader(rect);
     canvas.drawRect(rect, _skyPaint);
 
-    // 2. Soft sun glow tucked in top-right corner
     final Offset sunCenter = Offset(w * 0.84, h * 0.18);
     final double sunR = math.min(w, h) * 0.30;
     _sunPaint.shader = RadialGradient(
@@ -1278,7 +1644,6 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
 
     final Vector2 cam = game.camera.viewfinder.position;
 
-    // 3. Soft horizon & upper-sky clouds (kept clear of center playfield)
     for (final c in _clouds) {
       final double span = w + 260;
       final double x =
@@ -1287,7 +1652,6 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
       _drawCloud(canvas, Offset(x, y), c.scale, c.alpha);
     }
 
-    // 4. Clean subtle rising light motes
     for (final s in _sparkles) {
       final double x = ((s.nx * w - cam.x * 0.04) % w + w) % w +
           math.sin(_time * 1.4 + s.phase) * s.swayAmp;
@@ -1409,7 +1773,11 @@ class _VictoryConfettiEffect extends PositionComponent {
       canvas.rotate(p.rot);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.55),
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: p.size,
+            height: p.size * 0.55,
+          ),
           const Radius.circular(1.5),
         ),
         paint,

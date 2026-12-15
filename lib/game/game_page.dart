@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/app_models.dart';
 import '../core/providers/game_session_provider.dart';
+import '../features/multiplayer/domain/multiplayer_models.dart';
 import '../features/multiplayer/presentation/race_progress_hud.dart';
 import '../features/multiplayer/providers/multiplayer_providers.dart';
 import '../features/quiz/presentation/quiz_overlay_dialog.dart';
@@ -67,22 +68,63 @@ class _GamePageState extends ConsumerState<GamePage> {
     game?.phaseNotifier.removeListener(_onGamePhaseChanged);
   }
 
+  /// 根据 6 位 roomCode 生成跨端一致的地图种子，确保双方在同一张赛道上同屏竞赛
+  int _seedFromRoomCode(String roomCode) {
+    int hash = 17;
+    for (final int unit in roomCode.trim().toUpperCase().codeUnits) {
+      hash = ((hash * 31) + unit) & 0x7FFFFFFF;
+    }
+    return hash == 0 ? 1 : hash;
+  }
+
   void _initGameIfNeeded(List<QuestionModel> questions) {
     if (_game != null) return;
     _questionPool = List<QuestionModel>.from(questions);
     _questionCursor = 0;
     _game = _createGameInstance();
+    _syncLatestOpponentToGame();
   }
 
   JumpLearnGame _createGameInstance() {
+    final roomCode = widget.roomCode;
     final game = JumpLearnGame(
       totalPlatforms: widget.totalPlatforms,
+      seed: roomCode != null ? _seedFromRoomCode(roomCode) : null,
       onTriggerQuiz: _handleTriggerQuiz,
       onProgressChanged: _handleProgressChanged,
       onCourseCompleted: _handleCourseCompleted,
     );
     game.phaseNotifier.addListener(_onGamePhaseChanged);
     return game;
+  }
+
+  void _syncOpponentFromRoom(MultiplayerRoom? room) {
+    final game = _game;
+    if (game == null) return;
+    if (room == null) {
+      game.clearOpponentGhost();
+      return;
+    }
+
+    final uid = ref.read(multiplayerIdentityProvider).uid;
+    final opponent = room.opponentOf(uid);
+    if (opponent == null) {
+      game.clearOpponentGhost();
+      return;
+    }
+
+    game.syncOpponentState(
+      platformIndex: opponent.platformIndex,
+      isRespawning: opponent.isRespawning,
+      isConnected: opponent.connected,
+      displayName: opponent.displayName,
+    );
+  }
+
+  void _syncLatestOpponentToGame() {
+    final roomCode = widget.roomCode;
+    if (roomCode == null || _game == null) return;
+    ref.read(roomStreamProvider(roomCode)).whenData(_syncOpponentFromRoom);
   }
 
   void _onGamePhaseChanged() {
@@ -162,6 +204,8 @@ class _GamePageState extends ConsumerState<GamePage> {
   void _restartFromBeginning() {
     final oldGame = _game;
     _detachPhaseListener(oldGame);
+    oldGame?.overlays.remove(JumpLearnGame.quizOverlayId);
+    oldGame?.overlays.remove(JumpLearnGame.respawnOverlayId);
 
     final roomCode = widget.roomCode;
     if (roomCode != null) {
@@ -179,10 +223,21 @@ class _GamePageState extends ConsumerState<GamePage> {
       _gameInstanceVersion++;
       _game = _createGameInstance();
     });
+    _syncLatestOpponentToGame();
   }
 
   @override
   Widget build(BuildContext context) {
+    final roomCode = widget.roomCode;
+    if (roomCode != null) {
+      ref.listen<AsyncValue<MultiplayerRoom?>>(
+        roomStreamProvider(roomCode),
+        (_, next) {
+          next.whenData(_syncOpponentFromRoom);
+        },
+      );
+    }
+
     final questionsAsync = ref.watch(
       randomizedQuestionsProvider((
         topicId: widget.topicId,
@@ -212,7 +267,11 @@ class _GamePageState extends ConsumerState<GamePage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.redAccent,
+                  size: 48,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'Failed to load quiz questions:\n$error',
@@ -257,6 +316,7 @@ class _GamePageState extends ConsumerState<GamePage> {
                       key: ValueKey(_quizDialogKey),
                       questions: _activeQuizQuestions,
                       isPenaltyReanswer: _isPenaltyQuiz,
+                      currentPlatformIndex: g.currentPlatformIndex,
                       onAnswerSubmitted: (isCorrect) {
                         ref
                             .read(gameSessionProvider.notifier)
@@ -265,19 +325,28 @@ class _GamePageState extends ConsumerState<GamePage> {
                       onQuizCompleted: () {
                         g.resumeAfterCorrectAnswer();
                       },
+                      onRetreatPenalty: (int tiles) {
+                        g.applyWrongAnswerRetreat(tiles);
+                      },
+                      onFreezePenaltyStarted: (int seconds) {
+                        g.startFreezePenalty(seconds);
+                      },
+                      onFreezePenaltyCompleted: () {
+                        g.resumeAfterFreezePenalty();
+                      },
                       onReviveFailed: _restartFromBeginning,
                     );
                   },
                 },
               ),
-              if (widget.roomCode != null)
+              if (roomCode != null)
                 Positioned(
                   top: 66,
                   left: 16,
                   right: 16,
                   child: SafeArea(
                     child: RaceProgressHud(
-                      roomCode: widget.roomCode!,
+                      roomCode: roomCode,
                       totalPlatforms: widget.totalPlatforms,
                     ),
                   ),
