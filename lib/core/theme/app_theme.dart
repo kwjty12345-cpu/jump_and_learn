@@ -12,7 +12,7 @@ enum AppButtonSize {
   const AppButtonSize(this.height);
 }
 
-/// Reusable button style factories aligned with the design system.
+/// Button style factories aligned with Neo-Arcade v3 (onPrimary = ink on primary).
 abstract final class AppButtonStyles {
   static ButtonStyle primary(
     AppTokens tokens, {
@@ -29,6 +29,7 @@ abstract final class AppButtonStyles {
       shape: WidgetStatePropertyAll<OutlinedBorder>(
         RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.button),
+          side: BorderSide(color: tokens.outline, width: 2.0),
         ),
       ),
       foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
@@ -36,7 +37,7 @@ abstract final class AppButtonStyles {
         return tokens.onPrimary;
       }),
       backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-        if (states.contains(WidgetState.disabled)) return tokens.surfaceSubtle;
+        if (states.contains(WidgetState.disabled)) return tokens.surfaceAlt;
         if (states.contains(WidgetState.pressed)) return tokens.primaryPressed;
         if (states.contains(WidgetState.hovered)) return tokens.primaryHover;
         return tokens.primary;
@@ -62,46 +63,17 @@ abstract final class AppButtonStyles {
       ),
       side: WidgetStateProperty.resolveWith<BorderSide>((states) {
         if (states.contains(WidgetState.hovered)) {
-          return BorderSide(color: tokens.borderStrong, width: 1.0);
+          return BorderSide(color: tokens.outline, width: 2.0);
         }
-        return BorderSide(color: tokens.border, width: 1.0);
+        return BorderSide(color: tokens.line, width: 2.0);
       }),
       backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-        if (states.contains(WidgetState.pressed)) return tokens.surfaceSubtle;
-        if (states.contains(WidgetState.hovered)) return tokens.bg;
+        if (states.contains(WidgetState.pressed)) return tokens.surfaceAlt;
         return tokens.surface;
       }),
       foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
         if (states.contains(WidgetState.disabled)) return tokens.textMuted;
         return tokens.text;
-      }),
-    );
-  }
-
-  static ButtonStyle tonal(
-    AppTokens tokens, {
-    AppButtonSize size = AppButtonSize.medium,
-  }) {
-    return ButtonStyle(
-      elevation: const WidgetStatePropertyAll<double>(0),
-      minimumSize: WidgetStatePropertyAll<Size>(Size(48, size.height)),
-      tapTargetSize: MaterialTapTargetSize.padded,
-      padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
-        EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      ),
-      shape: WidgetStatePropertyAll<OutlinedBorder>(
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.button),
-        ),
-      ),
-      backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-        if (states.contains(WidgetState.disabled)) return tokens.surfaceSubtle;
-        if (states.contains(WidgetState.pressed)) return tokens.primaryRing;
-        return tokens.primarySoft;
-      }),
-      foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-        if (states.contains(WidgetState.disabled)) return tokens.textMuted;
-        return tokens.primaryText;
       }),
     );
   }
@@ -125,7 +97,7 @@ abstract final class AppButtonStyles {
       backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
         if (states.contains(WidgetState.pressed) ||
             states.contains(WidgetState.hovered)) {
-          return tokens.surfaceSubtle;
+          return tokens.surfaceAlt;
         }
         return Colors.transparent;
       }),
@@ -150,78 +122,17 @@ abstract final class AppButtonStyles {
       shape: WidgetStatePropertyAll<OutlinedBorder>(
         RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.button),
+          side: BorderSide(color: tokens.outline, width: 2.0),
         ),
       ),
       backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-        if (states.contains(WidgetState.disabled)) return tokens.surfaceSubtle;
-        if (states.contains(WidgetState.pressed)) {
-          return tokens.error.withValues(alpha: 0.86);
-        }
-        return tokens.error;
+        if (states.contains(WidgetState.disabled)) return tokens.surfaceAlt;
+        return tokens.tomato;
       }),
       foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
         if (states.contains(WidgetState.disabled)) return tokens.textMuted;
-        return tokens.onPrimary;
+        return tokens.ink;
       }),
-    );
-  }
-}
-
-/// Standard surface card: `surface` + 1px `border`, no shadow at rest,
-/// lifts to neutral `e2` shadow on pointer hover.
-class AppSurfaceCard extends StatefulWidget {
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final VoidCallback? onTap;
-
-  const AppSurfaceCard({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(20),
-    this.onTap,
-  });
-
-  @override
-  State<AppSurfaceCard> createState() => _AppSurfaceCardState();
-}
-
-class _AppSurfaceCardState extends State<AppSurfaceCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final bool interactive = widget.onTap != null;
-
-    return MouseRegion(
-      cursor: interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          border: Border.all(
-            color: _hovered ? tokens.borderStrong : tokens.border,
-            width: 1.0,
-          ),
-          boxShadow: _hovered ? AppShadows.e2 : const <BoxShadow>[],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            child: Padding(
-              padding: widget.padding,
-              child: widget.child,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -256,45 +167,66 @@ abstract final class AppTheme {
       primary: tokens.primary,
       onPrimary: tokens.onPrimary,
       primaryContainer: tokens.primarySoft,
-      onPrimaryContainer: tokens.primaryText,
-      secondary: tokens.accentMint,
-      onSecondary: tokens.text,
-      secondaryContainer: tokens.surfaceSubtle,
+      onPrimaryContainer: tokens.text,
+      secondary: tokens.sun,
+      onSecondary: tokens.ink,
+      secondaryContainer: tokens.sunSoft,
       onSecondaryContainer: tokens.text,
-      tertiary: tokens.accentSun,
-      onTertiary: tokens.text,
-      tertiaryContainer: tokens.warningSoft,
+      tertiary: tokens.lime,
+      onTertiary: tokens.ink,
+      tertiaryContainer: tokens.limeSoft,
       onTertiaryContainer: tokens.text,
       error: tokens.error,
-      onError: tokens.onPrimary,
-      errorContainer: tokens.errorSoft,
+      onError: tokens.surface,
+      errorContainer: tokens.tomatoSoft,
       onErrorContainer: tokens.error,
       surface: tokens.surface,
       onSurface: tokens.text,
       onSurfaceVariant: tokens.textSecondary,
       surfaceContainerLowest: tokens.surface,
       surfaceContainerLow: tokens.bg,
-      surfaceContainer: tokens.surfaceSubtle,
-      surfaceContainerHigh: tokens.surfaceSubtle,
-      surfaceContainerHighest: tokens.border,
-      outline: tokens.borderStrong,
-      outlineVariant: tokens.border,
-      shadow: tokens.text,
-      scrim: tokens.text,
+      surfaceContainer: tokens.surfaceAlt,
+      surfaceContainerHigh: tokens.surfaceAlt,
+      surfaceContainerHighest: tokens.line,
+      outline: tokens.outline,
+      outlineVariant: tokens.line,
+      shadow: tokens.outline,
+      scrim: tokens.ink,
       inverseSurface: isDark ? AppTokens.light.surface : AppTokens.dark.surface,
       onInverseSurface: isDark ? AppTokens.light.text : AppTokens.dark.text,
-      inversePrimary: tokens.primaryText,
+      inversePrimary: tokens.primary,
       surfaceTint: Colors.transparent,
     );
 
-    TextStyle jakarta({
+    TextStyle displayFont({
+      required double size,
+      required double lineHeight,
+      required FontWeight weight,
+      required Color color,
+      double? letterSpacing,
+      bool tabular = true,
+    }) {
+      return GoogleFonts.bricolageGrotesque(
+        fontSize: size,
+        height: lineHeight / size,
+        fontWeight: weight,
+        color: color,
+        letterSpacing: letterSpacing,
+      ).copyWith(
+        fontFamilyFallback: _fontFallback,
+        fontFeatures:
+            tabular ? const <FontFeature>[FontFeature.tabularFigures()] : null,
+      );
+    }
+
+    TextStyle bodyFont({
       required double size,
       required double lineHeight,
       required FontWeight weight,
       required Color color,
       double? letterSpacing,
     }) {
-      return GoogleFonts.plusJakartaSans(
+      return GoogleFonts.dmSans(
         fontSize: size,
         height: lineHeight / size,
         fontWeight: weight,
@@ -303,91 +235,95 @@ abstract final class AppTheme {
       ).copyWith(fontFamilyFallback: _fontFallback);
     }
 
-    final TextTheme baseTextTheme = GoogleFonts.plusJakartaSansTextTheme().apply(
+    final TextTheme baseTextTheme = GoogleFonts.dmSansTextTheme().apply(
       bodyColor: tokens.text,
       displayColor: tokens.text,
       fontFamilyFallback: _fontFallback,
     );
 
-    // Typography scale:
-    // Display 40/48, H1 32/40, H2 24/32, Title 18/26, Body 16/24, Small 14/20, Caption 12/16
+    // Neo-Arcade Typography Scale:
+    // Display 32/36 w800; Title 20/26 w700; Kicker 12/16 w700 uppercase 0.08em;
+    // Body 15/22; Small 13/18; Min 12 (tags only)
     final TextTheme textTheme = baseTextTheme.copyWith(
-      displaySmall: jakarta(
-        size: 40,
-        lineHeight: 48,
-        weight: FontWeight.w700,
-        color: tokens.text,
-        letterSpacing: -0.8,
-      ),
-      headlineLarge: jakarta(
+      displaySmall: displayFont(
         size: 32,
-        lineHeight: 40,
-        weight: FontWeight.w700,
+        lineHeight: 36,
+        weight: FontWeight.w800,
         color: tokens.text,
         letterSpacing: -0.6,
       ),
-      headlineMedium: jakarta(
+      headlineLarge: displayFont(
+        size: 32,
+        lineHeight: 36,
+        weight: FontWeight.w800,
+        color: tokens.text,
+        letterSpacing: -0.6,
+      ),
+      headlineMedium: displayFont(
         size: 24,
-        lineHeight: 32,
+        lineHeight: 30,
         weight: FontWeight.w700,
         color: tokens.text,
         letterSpacing: -0.4,
       ),
-      titleLarge: jakarta(
-        size: 18,
+      titleLarge: displayFont(
+        size: 20,
         lineHeight: 26,
-        weight: FontWeight.w600,
+        weight: FontWeight.w700,
         color: tokens.text,
         letterSpacing: -0.2,
       ),
-      titleMedium: jakarta(
-        size: 16,
+      titleMedium: displayFont(
+        size: 18,
         lineHeight: 24,
-        weight: FontWeight.w600,
+        weight: FontWeight.w700,
         color: tokens.text,
+        letterSpacing: -0.1,
       ),
-      bodyLarge: jakarta(
-        size: 16,
-        lineHeight: 24,
+      bodyLarge: bodyFont(
+        size: 15,
+        lineHeight: 22,
         weight: FontWeight.w400,
         color: tokens.text,
       ),
-      bodyMedium: jakarta(
-        size: 14,
-        lineHeight: 20,
+      bodyMedium: bodyFont(
+        size: 15,
+        lineHeight: 22,
         weight: FontWeight.w400,
         color: tokens.text,
       ),
-      bodySmall: jakarta(
-        size: 12,
-        lineHeight: 16,
+      bodySmall: bodyFont(
+        size: 13,
+        lineHeight: 18,
         weight: FontWeight.w400,
         color: tokens.textSecondary,
       ),
-      labelLarge: jakarta(
+      labelLarge: displayFont(
         size: 16,
-        lineHeight: 24,
-        weight: FontWeight.w600,
+        lineHeight: 22,
+        weight: FontWeight.w700,
         color: tokens.onPrimary,
       ),
-      labelMedium: jakarta(
+      labelMedium: bodyFont(
         size: 14,
         lineHeight: 20,
-        weight: FontWeight.w600,
+        weight: FontWeight.w700,
         color: tokens.text,
       ),
-      labelSmall: jakarta(
+      // Kicker 12/16 w700 uppercase 0.08em (~0.96px)
+      labelSmall: bodyFont(
         size: 12,
         lineHeight: 16,
-        weight: FontWeight.w600,
+        weight: FontWeight.w700,
         color: tokens.textSecondary,
+        letterSpacing: 0.96,
       ),
     );
 
-    OutlineInputBorder inputBorder(BorderSide side) {
+    OutlineInputBorder inputBorder(Color color) {
       return OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadii.input),
-        borderSide: side,
+        borderSide: BorderSide(color: color, width: 2.0),
       );
     }
 
@@ -399,7 +335,7 @@ abstract final class AppTheme {
       textTheme: textTheme,
       extensions: <ThemeExtension<dynamic>>[tokens],
       iconTheme: IconThemeData(
-        color: tokens.textSecondary,
+        color: tokens.text,
         size: 22,
         weight: 500,
       ),
@@ -419,16 +355,17 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.card),
-          side: BorderSide(color: tokens.border, width: 1.0),
+          side: BorderSide(color: tokens.line, width: 2.0),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: tokens.surface,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(
             top: Radius.circular(AppRadii.sheetTop),
           ),
+          side: BorderSide(color: tokens.outline, width: 2.0),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -449,39 +386,26 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: WidgetStateColor.resolveWith((states) {
-          if (states.contains(WidgetState.focused)) return tokens.surface;
-          return tokens.surfaceSubtle;
-        }),
-        constraints: const BoxConstraints(minHeight: 56),
+        fillColor: tokens.surface,
+        constraints: const BoxConstraints(minHeight: 54),
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         hintStyle: textTheme.bodyLarge?.copyWith(color: tokens.textMuted),
         errorStyle: textTheme.bodySmall?.copyWith(
           color: tokens.error,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
-        border: inputBorder(BorderSide.none),
-        enabledBorder: inputBorder(BorderSide.none),
-        disabledBorder: inputBorder(BorderSide.none),
-        focusedBorder: inputBorder(BorderSide(color: tokens.primary, width: 2)),
-        errorBorder: inputBorder(BorderSide(color: tokens.error, width: 1.5)),
-        focusedErrorBorder:
-            inputBorder(BorderSide(color: tokens.error, width: 2)),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: tokens.surfaceSubtle,
-        selectedColor: tokens.primarySoft,
-        labelStyle: textTheme.labelSmall?.copyWith(color: tokens.text),
-        side: BorderSide(color: tokens.border),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-        ),
+        border: inputBorder(tokens.line),
+        enabledBorder: inputBorder(tokens.line),
+        disabledBorder: inputBorder(tokens.line.withValues(alpha: 0.7)),
+        focusedBorder: inputBorder(tokens.outline),
+        errorBorder: inputBorder(tokens.error),
+        focusedErrorBorder: inputBorder(tokens.error),
       ),
       dividerTheme: DividerThemeData(
-        color: tokens.border,
-        thickness: 1,
-        space: 1,
+        color: tokens.line,
+        thickness: 2,
+        space: 2,
       ),
     );
   }

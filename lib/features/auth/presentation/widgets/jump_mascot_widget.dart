@@ -5,13 +5,9 @@ import '../../../../core/motion.dart';
 import '../../../../core/theme/app_tokens.dart';
 import 'auth_illustration_controller.dart';
 
-/// Adapts the existing `assets/animations/jump_mascot.riv` asset onto the
-/// v2 brand gradient panel:
-/// - Remaps purple/pink fills to Indigo/Violet tokens (#4F46E5/#7C3AED/#EEF2FF)
-/// - Places an 8% surface circular pedestal behind the illustration
-/// - Preserves State Machine inputs when present and binds [AuthIllustrationController]
-/// - Lazy-loads with a gradient placeholder, fades in over 400ms, and silently
-///   falls back to pure panelGradient on failure (no error or white flash)
+/// Adapts the existing `assets/animations/jump_mascot.riv` onto the flat `sun`
+/// Neo-Arcade panel, recoloring purple/pink/blue fills to `ink`, `primary`, and
+/// `surface`, with reduced-motion snapshot and silent fallback.
 class JumpMascotWidget extends StatefulWidget {
   static const String assetPath = 'assets/animations/jump_mascot.riv';
 
@@ -119,7 +115,7 @@ class _JumpMascotWidgetState extends State<JumpMascotWidget>
       _artboard = artboard;
       _recoloredOnce = false;
 
-      _applyTokenRecoloring();
+      _applyNeoArcadeRecoloring();
       _pushStateToRive();
 
       setState(() {
@@ -169,13 +165,13 @@ class _JumpMascotWidgetState extends State<JumpMascotWidget>
     }
   }
 
-  void _applyTokenRecoloring() {
+  /// Recolors purple/pink/indigo fills to Neo-Arcade (`ink` / `primary` / `surface`).
+  void _applyNeoArcadeRecoloring() {
     final rive.Artboard? artboard = _artboard;
     if (artboard == null || _recoloredOnce || !mounted) return;
     _recoloredOnce = true;
 
     final AppTokens tokens = context.tokens;
-    const Color violetAccent = Color(0xFF7C3AED);
 
     artboard.forEachComponent((component) {
       if (component is rive.Fill) {
@@ -183,15 +179,15 @@ class _JumpMascotWidgetState extends State<JumpMascotWidget>
         if (c.a <= 0.01) return;
 
         final HSLColor hsl = HSLColor.fromColor(c);
-        final bool isPurpleOrPink =
-            hsl.saturation > 0.16 && hsl.hue >= 245.0 && hsl.hue <= 355.0;
+        final bool isPurplePinkOrIndigo =
+            hsl.saturation > 0.14 && hsl.hue >= 220.0 && hsl.hue <= 355.0;
 
-        if (isPurpleOrPink) {
+        if (isPurplePinkOrIndigo) {
           final Color mapped = hsl.lightness > 0.78
-              ? tokens.primarySoft
-              : hsl.lightness >= 0.46
+              ? tokens.surface
+              : hsl.lightness >= 0.42
                   ? tokens.primary
-                  : violetAccent;
+                  : tokens.ink;
           component.paint.color = mapped.withValues(alpha: c.a);
         }
       }
@@ -220,7 +216,7 @@ class _JumpMascotWidgetState extends State<JumpMascotWidget>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _applyTokenRecoloring();
+    _applyNeoArcadeRecoloring();
     _syncPlayback();
   }
 
@@ -240,9 +236,7 @@ class _JumpMascotWidgetState extends State<JumpMascotWidget>
     }
   }
 
-  void _onIllustrationStateChanged() {
-    _pushStateToRive();
-  }
+  void _onIllustrationStateChanged() => _pushStateToRive();
 
   void _pushStateToRive() {
     final AuthIllustrationState state =
@@ -296,32 +290,21 @@ class _JumpMascotWidgetState extends State<JumpMascotWidget>
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // Clean crisp pedestal circle on the flat sun panel
               FractionallySizedBox(
-                widthFactor: 0.82,
-                heightFactor: 0.82,
+                widthFactor: 0.80,
+                heightFactor: 0.80,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: tokens.surface.withValues(alpha: 0.08),
-                  ),
-                ),
-              ),
-              if (!_isReady)
-                FractionallySizedBox(
-                  widthFactor: 0.64,
-                  heightFactor: 0.64,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: <Color>[
-                          tokens.surface.withValues(alpha: 0.14),
-                          tokens.surface.withValues(alpha: 0.02),
-                        ],
-                      ),
+                    color: tokens.sunSoft.withValues(alpha: 0.65),
+                    border: Border.all(
+                      color: tokens.outline.withValues(alpha: 0.16),
+                      width: 2.0,
                     ),
                   ),
                 ),
+              ),
               AnimatedOpacity(
                 opacity: _isReady ? 1.0 : 0.0,
                 duration: reduceMotion

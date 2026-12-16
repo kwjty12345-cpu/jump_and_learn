@@ -155,6 +155,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   static const double _respawnDropDuration = 0.44;
   static const double _edgeTolerance = 1.06;
 
+  /// WeChat Jump style lookahead: show at most 2 tiles ahead of the player.
+  static const int _maxAheadPlatforms = 2;
+
   static const String _sfxCharge = 'charge_1200ms.wav';
   static const String _sfxJump = 'jump.wav';
   static const String _sfxLand = 'land.wav';
@@ -168,6 +171,13 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   static const double _volPerfect = 0.68;
   static const double _volFail = 0.58;
   static const double _volCorrect = 0.55;
+
+  // Neo-Arcade palette constants for world feedback
+  static const Color _bgCream = Color(0xFFFFF9EC);
+  static const Color _primaryOrange = Color(0xFFFF6B2C);
+  static const Color _sunYellow = Color(0xFFFFD23F);
+  static const Color _tomatoRed = Color(0xFFFF5A47);
+  static const Color _skyBlue = Color(0xFF5CC8FF);
 
   late final math.Random _random = math.Random(seed);
   final Stopwatch _stopwatch = Stopwatch();
@@ -194,7 +204,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   late JumpTrajectoryPreview _trajectoryPreview;
   late _PathGuideComponent _pathGuide;
 
-  // 多人模式对手半透明幽灵（纯视觉，不参与任何碰撞）
+  // Multiplayer translucent opponent ghost (purely visual, non-colliding)
   GhostPlayerComponent? _opponentGhost;
   bool _hasOpponent = false;
   int _opponentPlatformIndex = 0;
@@ -229,7 +239,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   double _jumpPeakHeight = 115.0;
   double _jumpSpinSign = 1.0;
 
-  // 退格惩罚逐格跳回状态
+  // Step-by-step retreat penalty state
   final List<int> _retreatQueue = [];
   int? _retreatFinalIndex;
   int _retreatHopTargetIndex = 0;
@@ -247,7 +257,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   double _cameraFallDip = 0.0;
 
   Vector2 _cameraTarget = Vector2.zero();
-  double _targetZoom = 0.90;
+  double _targetZoom = 1.32;
 
   bool get isMuted => _isMuted;
   set isMuted(bool value) {
@@ -277,14 +287,14 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       _findPlatform(currentPlatformIndex + 1);
 
   @override
-  Color backgroundColor() => const Color(0xFFA8D8FF);
+  Color backgroundColor() => _bgCream;
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
     await _scanAudioManifest();
     camera.viewfinder.anchor = Anchor.center;
-    camera.backdrop.add(_CleanSkyBackdrop());
+    camera.backdrop.add(_PixelArcadeBackdrop());
 
     _pathGuide = _PathGuideComponent(platforms: _platforms);
     world.add(_pathGuide);
@@ -613,8 +623,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     }
   }
 
-  /// 普通跳格答错 -> 抽中“原地硬控 5–10 秒”惩罚时立即调用：
-  /// 后台比赛计时器立刻恢复走秒，弹窗保持显示蓝色冰冻倒计时。
   void startFreezePenalty(int seconds) {
     _isFreezePenaltyActive = true;
     stats.currentPerfectStreak = 0;
@@ -625,7 +633,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     world.add(FloatingFeedbackText(
       startPosition: _player.groundScreenPos + Vector2(0, -86),
       text: _strings.freezeToast(seconds),
-      color: const Color(0xFF38BDF8),
+      color: _skyBlue,
     ));
 
     if (_hasStartedTimer && !_stopwatch.isRunning) {
@@ -633,7 +641,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     }
   }
 
-  /// 冰冻倒计时结束并点击继续后调用。
   void resumeAfterFreezePenalty() {
     _isFreezePenaltyActive = false;
     _hideOverlay(quizOverlayId);
@@ -646,7 +653,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     }
   }
 
-  /// 多人模式同步对手实时位置（半透明幽灵，无任何物理碰撞）
   void syncOpponentState({
     required int platformIndex,
     required bool isRespawning,
@@ -688,8 +694,9 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     required String displayName,
     required bool immediate,
   }) {
-    // 若对手领先，提前生成到对手所在平台，确保幽灵有落点
-    _ensurePlatformsUpTo(math.max(currentPlatformIndex + 3, platformIndex));
+    _ensurePlatformsUpTo(
+      math.max(currentPlatformIndex + _maxAheadPlatforms, platformIndex),
+    );
     final PlatformComponent targetPlatform =
         _ensurePlatformExists(platformIndex);
     final bool sharePlatform = platformIndex == currentPlatformIndex;
@@ -740,8 +747,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     }
   }
 
-  /// 普通跳格答错 -> 抽中“退回 1 格”或“退回 2 格”惩罚时调用：
-  /// 2.5D 角色在场景中实际向后退跳（最低退回起点第 0 格），进度条与镜头平滑拉回，并飘出橙色 -1 Tile / -2 Tiles 提示。
   void applyWrongAnswerRetreat(int steps) {
     _isFreezePenaltyActive = false;
     _hideOverlay(quizOverlayId);
@@ -761,7 +766,6 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       return;
     }
 
-    // 恢复沿途与后方可能已被 prune 的平台，保证退回路径与引导点完整
     final int minVisible = math.max(0, targetIndex - 1);
     for (int idx = currentPlatformIndex - 1; idx >= minVisible; idx--) {
       _ensurePlatformExists(idx);
@@ -773,11 +777,10 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     }
     _retreatFinalIndex = targetIndex;
 
-    // 飘出橙色 -1 Tile / -2 Tiles 提示
     world.add(FloatingFeedbackText(
       startPosition: _player.groundScreenPos + Vector2(0, -86),
       text: _strings.retreatToast(actualRetreat),
-      color: const Color(0xFFF97316),
+      color: _primaryOrange,
     ));
 
     _playPooledSfx(_sfxFail, volume: _volFail);
@@ -1062,7 +1065,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
           world.add(FloatingFeedbackText(
             startPosition: _player.groundScreenPos + Vector2(0, -86),
             text: _strings.perfectToast(stats.currentPerfectStreak),
-            color: const Color(0xFFD97706),
+            color: _sunYellow,
           ));
         } else {
           stats.currentPerfectStreak = 0;
@@ -1167,7 +1170,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
           IsometricMath.worldToScreen(_currentPlatform.wx, _currentPlatform.wy) +
               Vector2(0, -86),
       text: _strings.penaltyToast(fallPenaltyMs ~/ 1000),
-      color: const Color(0xFFE11D48),
+      color: _tomatoRed,
     ));
   }
 
@@ -1196,8 +1199,11 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
 
   void _ensureUpcomingPlatforms({bool staggerInitial = false}) {
     final int targetMax = _hasOpponent
-        ? math.max(currentPlatformIndex + 3, _opponentPlatformIndex)
-        : currentPlatformIndex + 3;
+        ? math.max(
+            currentPlatformIndex + _maxAheadPlatforms,
+            _opponentPlatformIndex,
+          )
+        : currentPlatformIndex + _maxAheadPlatforms;
     _ensurePlatformsUpTo(targetMax, staggerInitial: staggerInitial);
   }
 
@@ -1352,9 +1358,10 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 
   void _pruneOldPlatforms() {
+    // Keep only 1 tile behind the player (or opponent) for a clean WeChat Jump frame
     final int minKeep = _hasOpponent
-        ? math.min(currentPlatformIndex, _opponentPlatformIndex) - 3
-        : currentPlatformIndex - 3;
+        ? math.min(currentPlatformIndex, _opponentPlatformIndex) - 1
+        : currentPlatformIndex - 1;
     final List<PlatformComponent> old =
         _platforms.where((p) => p.index < minKeep).toList();
     for (final p in old) {
@@ -1376,19 +1383,20 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
     final double w = size.x > 0 ? size.x : 800.0;
     final double h = size.y > 0 ? size.y : 640.0;
     final Vector2 curPos = IsometricMath.worldToScreen(cur.wx, cur.wy);
-    final double quizZoomBoost = phase == GamePhase.answeringQuiz ? 1.05 : 1.0;
+    final double quizZoomBoost = phase == GamePhase.answeringQuiz ? 1.04 : 1.0;
 
-    // Reserve generous top safe area (~80-115px) so top HUD never clips upcoming platforms
-    final double topHudSafeShift = math.max(76.0, h * 0.135);
+    // Gentle top shift so the compact HUD clears the next platform's '?' block
+    final double topHudSafeShift = math.max(24.0, h * 0.045);
 
     if (next != null) {
       final Vector2 nextPos = IsometricMath.worldToScreen(next.wx, next.wy);
       final double spanX = (nextPos.x - curPos.x).abs();
       final double spanY = (nextPos.y - curPos.y).abs();
-      _targetZoom = (math.min(
-                  (w * 0.80) / (spanX + 240.0), (h * 0.64) / (spanY + 310.0)) *
-              quizZoomBoost)
-          .clamp(0.48, 1.12);
+      // WeChat Jump close-up framing: current + next platform fill the stage,
+      // showing at most 1–2 upcoming tiles at once.
+      final double zoomX = (w * 0.84) / (spanX + 230.0);
+      final double zoomY = (h * 0.80) / (spanY + 235.0);
+      _targetZoom = (math.min(zoomX, zoomY) * quizZoomBoost).clamp(0.68, 1.56);
       final Vector2 mid = (curPos + nextPos) / 2.0;
       _cameraTarget = Vector2(
         mid.x,
@@ -1396,7 +1404,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
       );
     } else {
       _targetZoom =
-          (math.min(w / 760.0, h / 540.0) * quizZoomBoost).clamp(0.56, 1.10);
+          (math.min(w / 520.0, h / 420.0) * quizZoomBoost).clamp(0.82, 1.56);
       _cameraTarget = Vector2(
         curPos.x,
         curPos.y - topHudSafeShift / _targetZoom + _cameraFallDip,
@@ -1418,7 +1426,7 @@ class JumpLearnGame extends FlameGame with TapCallbacks, DragCallbacks {
   }
 }
 
-// ==================== Path Connecting Dots ====================
+// ==================== Pixel Path Stepping Stones ====================
 
 class _PathGuideComponent extends Component {
   final List<PlatformComponent> platforms;
@@ -1435,7 +1443,11 @@ class _PathGuideComponent extends Component {
   @override
   void render(Canvas canvas) {
     if (platforms.length < 2) return;
-    final Paint dotPaint = Paint()..style = PaintingStyle.fill;
+    final Paint fillPaint = Paint()..style = PaintingStyle.fill;
+    final Paint strokePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = const Color(0xFF17151F);
 
     for (int i = 0; i < platforms.length - 1; i++) {
       final PlatformComponent a = platforms[i];
@@ -1456,83 +1468,83 @@ class _PathGuideComponent extends Component {
             isActiveSegment ? (0.5 + 0.5 * math.sin(_time * 4.5 - s * 0.9)) : 0.0;
 
         if (completed) {
-          dotPaint.color = const Color(0xFFFF4D8D).withValues(alpha: 0.48);
-          canvas.drawCircle(Offset(x, y), 3.2, dotPaint);
+          final Rect r = Rect.fromCenter(center: Offset(x, y), width: 6, height: 6);
+          fillPaint.color = const Color(0xFFB8F34B);
+          canvas.drawRect(r, fillPaint);
+          canvas.drawRect(r, strokePaint);
         } else if (isActiveSegment) {
-          dotPaint.color =
-              const Color(0xFFFF4D8D).withValues(alpha: 0.35 + wave * 0.50);
-          canvas.drawCircle(Offset(x, y), 3.0 + wave * 1.8, dotPaint);
+          final double sz = 6.0 + (wave > 0.55 ? 2.0 : 0.0);
+          final Rect r =
+              Rect.fromCenter(center: Offset(x, y), width: sz, height: sz);
+          fillPaint.color = wave > 0.55
+              ? const Color(0xFFFFD23F)
+              : const Color(0xFFFF6B2C);
+          canvas.drawRect(r, fillPaint);
+          canvas.drawRect(r, strokePaint);
         } else {
-          dotPaint.color = const Color(0xFF475569).withValues(alpha: 0.24);
-          canvas.drawCircle(Offset(x, y), 2.5, dotPaint);
+          final Rect r = Rect.fromCenter(center: Offset(x, y), width: 5, height: 5);
+          fillPaint.color = const Color(0xFFE6DCC6);
+          canvas.drawRect(r, fillPaint);
         }
       }
     }
   }
 }
 
-// ==================== Clean Crisp Sky Backdrop (No Muddy Blurs) ====================
+// ==================== Crisp Pixel Neo-Arcade Backdrop ====================
 
-class _SkyCloud {
+class _PixelCloud {
   double nx;
   final double ny;
-  final double scale;
+  final double pixelSize;
   final double speed;
   final double parallax;
-  final double alpha;
-  _SkyCloud({
+  _PixelCloud({
     required this.nx,
     required this.ny,
-    required this.scale,
+    required this.pixelSize,
     required this.speed,
     required this.parallax,
-    required this.alpha,
   });
 }
 
-class _RisingSparkle {
+class _PixelSparkle {
   double nx;
   double ny;
-  final double radius;
+  final double size;
   final double speedY;
-  final double swayAmp;
   final double phase;
-  _RisingSparkle({
+  final int colorIndex;
+  _PixelSparkle({
     required this.nx,
     required this.ny,
-    required this.radius,
+    required this.size,
     required this.speedY,
-    required this.swayAmp,
     required this.phase,
+    required this.colorIndex,
   });
 }
 
-class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
-  final List<_SkyCloud> _clouds = [];
-  final List<_RisingSparkle> _sparkles = [];
+class _PixelArcadeBackdrop extends Component
+    with HasGameReference<JumpLearnGame> {
+  final List<_PixelCloud> _clouds = [];
+  final List<_PixelSparkle> _sparkles = [];
 
   double _time = 0.0;
-  double _themeBlend = 0.0;
 
-  final Paint _skyPaint = Paint();
-  final Paint _sunPaint = Paint();
-  final Paint _cloudPaint = Paint();
-  final Paint _sparklePaint = Paint();
+  static const Color _bgTop = Color(0xFFFFF9EC);
+  static const Color _bgMid = Color(0xFFFDF3DF);
+  static const Color _bgLow = Color(0xFFF7EBD0);
+  static const Color _gridLine = Color(0xFFE6DCC6);
+  static const Color _cloudFill = Color(0xFFFFFFFF);
+  static const Color _cloudShade = Color(0xFFF5EEDD);
+  static const Color _cloudEdge = Color(0xFFD9CEB8);
 
-  static const List<Color> _morning = [
-    Color(0xFF9CD0FF),
-    Color(0xFFD2EAFF),
-    Color(0xFFFFEAD5),
-  ];
-  static const List<Color> _afternoon = [
-    Color(0xFF8FD6F5),
-    Color(0xFFC8EFEA),
-    Color(0xFFFFEED6),
-  ];
-  static const List<Color> _dusk = [
-    Color(0xFFB5B0FA),
-    Color(0xFFFACAE0),
-    Color(0xFFFFE1C2),
+  static const List<Color> _sparklePalette = [
+    Color(0xFFFFD23F),
+    Color(0xFFFF6B2C),
+    Color(0xFF5CC8FF),
+    Color(0xFFB8F34B),
   ];
 
   @override
@@ -1540,59 +1552,27 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
     await super.onLoad();
     final math.Random rng = math.Random(108);
 
-    const List<double> cloudBands = [0.09, 0.16, 0.21, 0.82, 0.89, 0.94];
+    const List<double> cloudBands = [0.13, 0.24, 0.78, 0.88];
     for (int i = 0; i < cloudBands.length; i++) {
-      final bool isLower = i >= 3;
-      _clouds.add(_SkyCloud(
-        nx: ((i % 3) / 3.0) + rng.nextDouble() * 0.22,
+      _clouds.add(_PixelCloud(
+        nx: (i * 0.28 + rng.nextDouble() * 0.14) % 1.0,
         ny: cloudBands[i],
-        scale: isLower
-            ? (0.95 + rng.nextDouble() * 0.35)
-            : (0.65 + rng.nextDouble() * 0.25),
-        speed: isLower ? 0.011 : 0.006,
-        parallax: isLower ? 0.045 : 0.022,
-        alpha: isLower ? 0.30 : 0.26,
+        pixelSize: i >= 2 ? 7.0 : 5.5,
+        speed: i >= 2 ? 0.008 : 0.0045,
+        parallax: i >= 2 ? 0.035 : 0.018,
       ));
     }
 
-    for (int i = 0; i < 18; i++) {
-      _sparkles.add(_RisingSparkle(
+    for (int i = 0; i < 14; i++) {
+      _sparkles.add(_PixelSparkle(
         nx: rng.nextDouble(),
         ny: rng.nextDouble(),
-        radius: 1.6 + rng.nextDouble() * 1.8,
-        speedY: 0.014 + rng.nextDouble() * 0.018,
-        swayAmp: 6.0 + rng.nextDouble() * 10.0,
+        size: i.isEven ? 4.0 : 6.0,
+        speedY: 0.008 + rng.nextDouble() * 0.010,
         phase: rng.nextDouble() * math.pi * 2,
+        colorIndex: i % _sparklePalette.length,
       ));
     }
-  }
-
-  double _targetThemeIndex() {
-    final int idx = game.currentPlatformIndex;
-    if (game.isEndless || game.totalPlatforms <= 0) {
-      return ((idx ~/ 3) % 3).toDouble();
-    }
-    final double ratio = idx / math.max(1, game.totalPlatforms);
-    if (ratio < 0.35) return 0.0;
-    if (ratio < 0.72) return 1.0;
-    return 2.0;
-  }
-
-  List<Color> _currentSkyColors() {
-    final double t = _themeBlend.clamp(0.0, 2.0);
-    if (t <= 1.0) {
-      return [
-        Color.lerp(_morning[0], _afternoon[0], t)!,
-        Color.lerp(_morning[1], _afternoon[1], t)!,
-        Color.lerp(_morning[2], _afternoon[2], t)!,
-      ];
-    }
-    final double u = t - 1.0;
-    return [
-      Color.lerp(_afternoon[0], _dusk[0], u)!,
-      Color.lerp(_afternoon[1], _dusk[1], u)!,
-      Color.lerp(_afternoon[2], _dusk[2], u)!,
-    ];
   }
 
   @override
@@ -1601,11 +1581,8 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
     final double safeDt = dt.clamp(0.0, 0.05);
     _time += safeDt;
 
-    final double target = _targetThemeIndex();
-    _themeBlend += (target - _themeBlend) * (1.0 - math.exp(-1.2 * safeDt));
-
     for (final c in _clouds) {
-      c.nx = (c.nx + c.speed * safeDt) % 1.35;
+      c.nx = (c.nx + c.speed * safeDt) % 1.28;
     }
     for (final s in _sparkles) {
       s.ny -= s.speedY * safeDt;
@@ -1619,79 +1596,87 @@ class _CleanSkyBackdrop extends Component with HasGameReference<JumpLearnGame> {
     final double h = game.size.y;
     if (w <= 0 || h <= 0) return;
 
-    final Rect rect = Rect.fromLTWH(0, 0, w, h);
-    final List<Color> colors = _currentSkyColors();
+    // 1. Flat retro stepped warm-cream sky bands (zero gradients)
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.56), Paint()..color = _bgTop);
+    canvas.drawRect(
+      Rect.fromLTWH(0, h * 0.56, w, h * 0.24),
+      Paint()..color = _bgMid,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, h * 0.80, w, h * 0.20 + 2),
+      Paint()..color = _bgLow,
+    );
 
-    _skyPaint.shader = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: colors,
-      stops: const [0.0, 0.58, 1.0],
-    ).createShader(rect);
-    canvas.drawRect(rect, _skyPaint);
-
-    final Offset sunCenter = Offset(w * 0.84, h * 0.18);
-    final double sunR = math.min(w, h) * 0.30;
-    _sunPaint.shader = RadialGradient(
-      colors: [
-        const Color(0xFFFFFDF7).withValues(alpha: 0.60),
-        const Color(0xFFFFE5B4).withValues(alpha: 0.18),
-        const Color(0xFFFFE5B4).withValues(alpha: 0.0),
-      ],
-      stops: const [0.0, 0.45, 1.0],
-    ).createShader(Rect.fromCircle(center: sunCenter, radius: sunR));
-    canvas.drawCircle(sunCenter, sunR, _sunPaint);
-
+    // 2. Subtle pixel grid markers for crisp arcade depth
     final Vector2 cam = game.camera.viewfinder.position;
+    const double cell = 48.0;
+    final double offX = ((-cam.x * 0.14) % cell + cell) % cell;
+    final double offY = ((-cam.y * 0.14) % cell + cell) % cell;
+    final Paint plusPaint = Paint()..color = _gridLine.withValues(alpha: 0.65);
 
-    for (final c in _clouds) {
-      final double span = w + 260;
-      final double x =
-          ((c.nx * w - cam.x * c.parallax) % span + span) % span - 130;
-      final double y = c.ny * h - cam.y * c.parallax * 0.12;
-      _drawCloud(canvas, Offset(x, y), c.scale, c.alpha);
+    for (double x = offX; x < w; x += cell) {
+      for (double y = offY; y < h; y += cell) {
+        canvas.drawRect(Rect.fromLTWH(x - 1, y - 1, 3, 3), plusPaint);
+      }
     }
 
+    // 3. Stepped 8-bit pixel clouds
+    for (final c in _clouds) {
+      final double span = w + 240;
+      final double x =
+          ((c.nx * w - cam.x * c.parallax) % span + span) % span - 120;
+      final double y = c.ny * h - cam.y * c.parallax * 0.10;
+      _drawPixelCloud(canvas, x.roundToDouble(), y.roundToDouble(), c.pixelSize);
+    }
+
+    // 4. Tiny stepped Neo-Arcade pixel sparkles
+    final Paint sparkPaint = Paint();
     for (final s in _sparkles) {
-      final double x = ((s.nx * w - cam.x * 0.04) % w + w) % w +
-          math.sin(_time * 1.4 + s.phase) * s.swayAmp;
+      final double x = ((s.nx * w - cam.x * 0.03) % w + w) % w;
       final double y = s.ny * h;
-      final double twinkle = 0.35 + 0.40 * math.sin(_time * 2.2 + s.phase);
-      _sparklePaint.color = Colors.white.withValues(alpha: twinkle);
-      canvas.drawCircle(Offset(x, y), s.radius, _sparklePaint);
+      final bool bright = math.sin(_time * 2.4 + s.phase) > 0.0;
+      sparkPaint.color =
+          _sparklePalette[s.colorIndex].withValues(alpha: bright ? 0.55 : 0.22);
+      canvas.drawRect(
+        Rect.fromLTWH(x.roundToDouble(), y.roundToDouble(), s.size, s.size),
+        sparkPaint,
+      );
     }
   }
 
-  void _drawCloud(Canvas canvas, Offset center, double scale, double alpha) {
-    _cloudPaint.color = Colors.white.withValues(alpha: alpha);
-    final double w = 120 * scale;
-    final double h = 34 * scale;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: center, width: w, height: h),
-        Radius.circular(h * 0.5),
-      ),
-      _cloudPaint,
+  void _drawPixelCloud(Canvas canvas, double cx, double cy, double p) {
+    final Paint edge = Paint()..color = _cloudEdge;
+    final Paint fill = Paint()..color = _cloudFill;
+    final Paint shade = Paint()..color = _cloudShade;
+
+    // Outer stepped silhouette (+1 pixel border feel)
+    canvas.drawRect(Rect.fromLTWH(cx - 5 * p, cy - 2 * p, 10 * p, 3 * p), edge);
+    canvas.drawRect(Rect.fromLTWH(cx - 3 * p, cy - 4 * p, 6 * p, 2 * p), edge);
+    canvas.drawRect(Rect.fromLTWH(cx - 7 * p, cy - 1 * p, 14 * p, 3 * p), edge);
+
+    // Crisp white pixel body
+    canvas.drawRect(
+      Rect.fromLTWH(cx - 6.5 * p, cy - 0.5 * p, 13 * p, 2 * p),
+      fill,
     );
-    canvas.drawCircle(
-      Offset(center.dx - w * 0.22, center.dy - h * 0.32),
-      h * 0.56,
-      _cloudPaint,
+    canvas.drawRect(
+      Rect.fromLTWH(cx - 4.5 * p, cy - 1.5 * p, 9 * p, 2 * p),
+      fill,
     );
-    canvas.drawCircle(
-      Offset(center.dx + w * 0.08, center.dy - h * 0.42),
-      h * 0.70,
-      _cloudPaint,
+    canvas.drawRect(
+      Rect.fromLTWH(cx - 2.5 * p, cy - 3.5 * p, 5 * p, 2.5 * p),
+      fill,
     );
-    canvas.drawCircle(
-      Offset(center.dx + w * 0.30, center.dy - h * 0.18),
-      h * 0.44,
-      _cloudPaint,
+
+    // Bottom pixel shadow strip
+    canvas.drawRect(
+      Rect.fromLTWH(cx - 6.5 * p, cy + 0.8 * p, 13 * p, 0.7 * p),
+      shade,
     );
   }
 }
 
-// ==================== Course Completion Confetti ====================
+// ==================== Course Completion Pixel Confetti ====================
 
 class _ConfettiPiece {
   double x;
@@ -1723,13 +1708,13 @@ class _VictoryConfettiEffect extends PositionComponent {
       : super(position: origin.clone(), priority: 100000) {
     final math.Random rng = math.Random();
     const List<Color> palette = [
-      Color(0xFFFF4D8D),
-      Color(0xFF6C5CE7),
-      Color(0xFF00C2A8),
-      Color(0xFFFFB84D),
-      Color(0xFF22C55E),
+      Color(0xFFFF6B2C),
+      Color(0xFFFFD23F),
+      Color(0xFFB8F34B),
+      Color(0xFF5CC8FF),
+      Color(0xFFFF5A47),
     ];
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 42; i++) {
       final double angle = -math.pi * 0.1 - rng.nextDouble() * math.pi * 0.8;
       final double speed = 130.0 + rng.nextDouble() * 210.0;
       _pieces.add(_ConfettiPiece(
@@ -1739,7 +1724,7 @@ class _VictoryConfettiEffect extends PositionComponent {
         vy: math.sin(angle) * speed - 60,
         rot: rng.nextDouble() * math.pi * 2,
         vRot: (rng.nextDouble() - 0.5) * 10.0,
-        size: 5.5 + rng.nextDouble() * 5.0,
+        size: 6.0 + rng.nextDouble() * 4.0,
         color: palette[i % palette.length],
       ));
     }
@@ -1765,23 +1750,21 @@ class _VictoryConfettiEffect extends PositionComponent {
   @override
   void render(Canvas canvas) {
     final double alpha = (1.0 - (_elapsed / _life)).clamp(0.0, 1.0);
-    final Paint paint = Paint();
+    final Paint fill = Paint();
+    final Paint stroke = Paint()
+      ..color = const Color(0xFF17151F).withValues(alpha: alpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+
     for (final p in _pieces) {
-      paint.color = p.color.withValues(alpha: alpha);
+      fill.color = p.color.withValues(alpha: alpha);
       canvas.save();
       canvas.translate(p.x, p.y);
       canvas.rotate(p.rot);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset.zero,
-            width: p.size,
-            height: p.size * 0.55,
-          ),
-          const Radius.circular(1.5),
-        ),
-        paint,
-      );
+      final Rect r =
+          Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size);
+      canvas.drawRect(r, fill);
+      canvas.drawRect(r, stroke);
       canvas.restore();
     }
   }

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
-/// Radii tokens (shared across light & dark themes).
+/// Neo-Arcade radii tokens.
 abstract final class AppRadii {
-  static const double panel = 32.0;
-  static const double card = 20.0;
+  static const double authPanel = 32.0;
+  static const double panel = 24.0;
+  static const double card = 16.0;
   static const double input = 14.0;
   static const double button = 14.0;
+  static const double tile = 4.0;
   static const double pill = 999.0;
-  static const double sheetTop = 28.0;
+  static const double sheetTop = 24.0;
 }
 
 /// 4/8 spacing grid tokens.
@@ -21,43 +23,45 @@ abstract final class AppSpacing {
   static const double s32 = 32.0;
 }
 
-/// Neutral gray elevation shadows (no colored glow).
+/// Backward-compatible neutral shadow aliases (zero blur hard shadows in Neo-Arcade).
 abstract final class AppShadows {
   static const List<BoxShadow> e1 = <BoxShadow>[
     BoxShadow(
-      color: Color.fromRGBO(16, 24, 40, 0.06),
-      offset: Offset(0, 1),
-      blurRadius: 2,
+      color: Color(0xFF17151F),
+      offset: Offset(0, 4),
+      blurRadius: 0,
     ),
   ];
 
   static const List<BoxShadow> e2 = <BoxShadow>[
     BoxShadow(
-      color: Color.fromRGBO(16, 24, 40, 0.12),
-      offset: Offset(0, 8),
-      blurRadius: 24,
-      spreadRadius: -8,
+      color: Color(0xFF17151F),
+      offset: Offset(4, 4),
+      blurRadius: 0,
     ),
   ];
 
   static const List<BoxShadow> e3 = <BoxShadow>[
     BoxShadow(
-      color: Color.fromRGBO(16, 24, 40, 0.18),
-      offset: Offset(0, 24),
-      blurRadius: 48,
-      spreadRadius: -12,
+      color: Color(0xFF17151F),
+      offset: Offset(6, 6),
+      blurRadius: 0,
     ),
   ];
 }
 
-/// Centralized Light / Dark design tokens via [ThemeExtension].
+/// Centralized Light / Dark Neo-Arcade tokens via [ThemeExtension].
+/// Semantic names from previous versions are preserved so untouched pages
+/// migrate automatically without breakage.
 @immutable
 class AppTokens extends ThemeExtension<AppTokens> {
   final Color bg;
   final Color surface;
-  final Color surfaceSubtle;
-  final Color border;
-  final Color borderStrong;
+  final Color surfaceAlt;
+  final Color line;
+  final Color ink;
+  final Color outline;
+
   final Color text;
   final Color textSecondary;
   final Color textMuted;
@@ -66,26 +70,25 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color primaryHover;
   final Color primaryPressed;
   final Color primarySoft;
+  final Color onPrimary;
   final Color primaryRing;
   final Color primaryText;
-  final Color onPrimary;
 
-  final LinearGradient panelGradient;
-  final Color panelGlow;
+  // Flat Neo-Arcade palette
+  final Color sun;
+  final Color sunSoft;
+  final Color lime;
+  final Color limeSoft;
+  final Color tomato;
+  final Color tomatoSoft;
+  final Color sky;
+  final Color skySoft;
 
-  final Color accentMint;
-  final Color accentSun;
-  final Color accentCoral;
-
+  // High-contrast semantic text colors
   final Color success;
-  final Color successSoft;
-  final Color warning;
-  final Color warningSoft;
-  final Color streak;
   final Color error;
-  final Color errorSoft;
   final Color info;
-  final Color infoSoft;
+  final Color warning;
 
   final Color rankGold;
   final Color rankSilver;
@@ -95,9 +98,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
   const AppTokens({
     required this.bg,
     required this.surface,
-    required this.surfaceSubtle,
-    required this.border,
-    required this.borderStrong,
+    required this.surfaceAlt,
+    required this.line,
+    required this.ink,
+    required this.outline,
     required this.text,
     required this.textSecondary,
     required this.textMuted,
@@ -105,129 +109,176 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.primaryHover,
     required this.primaryPressed,
     required this.primarySoft,
+    required this.onPrimary,
     required this.primaryRing,
     required this.primaryText,
-    required this.onPrimary,
-    required this.panelGradient,
-    required this.panelGlow,
-    required this.accentMint,
-    required this.accentSun,
-    required this.accentCoral,
+    required this.sun,
+    required this.sunSoft,
+    required this.lime,
+    required this.limeSoft,
+    required this.tomato,
+    required this.tomatoSoft,
+    required this.sky,
+    required this.skySoft,
     required this.success,
-    required this.successSoft,
-    required this.warning,
-    required this.warningSoft,
-    required this.streak,
     required this.error,
-    required this.errorSoft,
     required this.info,
-    required this.infoSoft,
+    required this.warning,
     required this.rankGold,
     required this.rankSilver,
     required this.rankBronze,
     required this.chartPalette,
   });
 
-  /// 160° linear gradient: #3730A3 -> #4F46E5 -> #7C3AED
-  static const LinearGradient _brandPanelGradient = LinearGradient(
-    begin: Alignment(-0.342, -0.940),
-    end: Alignment(0.342, 0.940),
-    stops: <double>[0.0, 0.52, 1.0],
-    colors: <Color>[
-      Color(0xFF3730A3),
-      Color(0xFF4F46E5),
-      Color(0xFF7C3AED),
-    ],
-  );
+  // --- Backward-compatible semantic aliases ---
+  Color get surfaceSubtle => surfaceAlt;
+  Color get border => line;
+  Color get borderStrong => outline;
 
-  static const List<Color> _sharedChartPalette = <Color>[
-    Color(0xFF4F46E5),
-    Color(0xFF2DD4BF),
-    Color(0xFFFBBF24),
-    Color(0xFFFB7185),
-    Color(0xFF38BDF8),
-    Color(0xFFA78BFA),
+  Color get difficultyEasy => lime;
+  Color get difficultyEasySoft => limeSoft;
+  Color get difficultyMedium => sun;
+  Color get difficultyMediumSoft => sunSoft;
+  Color get difficultyHard => tomato;
+  Color get difficultyHardSoft => tomatoSoft;
+
+  Color get successSoft => limeSoft;
+  Color get warningSoft => sunSoft;
+  Color get errorSoft => tomatoSoft;
+  Color get infoSoft => skySoft;
+  Color get streak => primary;
+  Color get accentMint => lime;
+  Color get accentSun => sun;
+  Color get accentCoral => tomato;
+
+  // --- Hard Arcade Shadows (zero blur, crisp outline color) ---
+  List<BoxShadow> get hardShadow => <BoxShadow>[
+        BoxShadow(
+          color: outline,
+          offset: const Offset(4, 4),
+          blurRadius: 0,
+        ),
+      ];
+
+  List<BoxShadow> get chipHardShadow => <BoxShadow>[
+        BoxShadow(
+          color: outline,
+          offset: const Offset(3, 3),
+          blurRadius: 0,
+        ),
+      ];
+
+  List<BoxShadow> get buttonShadow => <BoxShadow>[
+        BoxShadow(
+          color: outline,
+          offset: const Offset(0, 4),
+          blurRadius: 0,
+        ),
+      ];
+
+  Color difficultyColor(String difficulty) {
+    return switch (difficulty.toLowerCase()) {
+      'easy' => difficultyEasy,
+      'hard' => difficultyHard,
+      _ => difficultyMedium,
+    };
+  }
+
+  Color difficultySoftColor(String difficulty) {
+    return switch (difficulty.toLowerCase()) {
+      'easy' => difficultyEasySoft,
+      'hard' => difficultyHardSoft,
+      _ => difficultyMediumSoft,
+    };
+  }
+
+  static const List<Color> _neoChartPalette = <Color>[
+    Color(0xFFFF6B2C),
+    Color(0xFFB8F34B),
+    Color(0xFFFFD23F),
+    Color(0xFF5CC8FF),
+    Color(0xFFFF5A47),
+    Color(0xFF17151F),
   ];
 
   static const AppTokens light = AppTokens(
-    bg: Color(0xFFF9FAFB),
+    bg: Color(0xFFFFF9EC),
     surface: Color(0xFFFFFFFF),
-    surfaceSubtle: Color(0xFFF2F4F7),
-    border: Color(0xFFE4E7EC),
-    borderStrong: Color(0xFFD0D5DD),
-    text: Color(0xFF101828),
-    textSecondary: Color(0xFF475467),
-    textMuted: Color(0xFF667085),
-    primary: Color(0xFF4F46E5),
-    primaryHover: Color(0xFF4338CA),
-    primaryPressed: Color(0xFF3730A3),
-    primarySoft: Color(0xFFEEF2FF),
-    primaryRing: Color.fromRGBO(79, 70, 229, 0.24),
-    primaryText: Color(0xFF4F46E5),
-    onPrimary: Color(0xFFFFFFFF),
-    panelGradient: _brandPanelGradient,
-    panelGlow: Color(0xFFFFFFFF),
-    accentMint: Color(0xFF2DD4BF),
-    accentSun: Color(0xFFFBBF24),
-    accentCoral: Color(0xFFFB7185),
-    success: Color(0xFF12B76A),
-    successSoft: Color(0xFFECFDF3),
-    warning: Color(0xFFF79009),
-    warningSoft: Color(0xFFFFFAEB),
-    streak: Color(0xFFFF8A3D),
-    error: Color(0xFFD92D20),
-    errorSoft: Color(0xFFFEF3F2),
-    info: Color(0xFF2E90FA),
-    infoSoft: Color(0xFFEFF8FF),
+    surfaceAlt: Color(0xFFF5EEDD),
+    line: Color(0xFFE6DCC6),
+    ink: Color(0xFF17151F),
+    outline: Color(0xFF17151F),
+    text: Color(0xFF17151F),
+    textSecondary: Color(0xFF4A4658),
+    textMuted: Color(0xFF6B6678),
+    primary: Color(0xFFFF6B2C),
+    primaryHover: Color(0xFFF55F1E),
+    primaryPressed: Color(0xFFE5561A),
+    primarySoft: Color(0xFFFFE3D3),
+    onPrimary: Color(0xFF17151F),
+    primaryRing: Color.fromRGBO(255, 107, 44, 0.35),
+    primaryText: Color(0xFFC2410C), // >= 5.2:1 contrast on #FFF9EC & #FFFFFF
+    sun: Color(0xFFFFD23F),
+    sunSoft: Color(0xFFFFF1BF),
+    lime: Color(0xFFB8F34B),
+    limeSoft: Color(0xFFEAFBC4),
+    tomato: Color(0xFFFF5A47),
+    tomatoSoft: Color(0xFFFFE0DC),
+    sky: Color(0xFF5CC8FF),
+    skySoft: Color(0xFFDDF3FF),
+    success: Color(0xFF2F7A12),
+    error: Color(0xFFC42B1C),
+    info: Color(0xFF0B6FA4),
+    warning: Color(0xFFB45309),
     rankGold: Color(0xFFF5B301),
     rankSilver: Color(0xFFB8C0D0),
     rankBronze: Color(0xFFD9894B),
-    chartPalette: _sharedChartPalette,
+    chartPalette: _neoChartPalette,
   );
 
   static const AppTokens dark = AppTokens(
-    bg: Color(0xFF0B0F1A),
-    surface: Color(0xFF111627),
-    surfaceSubtle: Color(0xFF1A2036),
-    border: Color(0xFF2A3150),
-    borderStrong: Color(0xFF3D476E),
-    text: Color(0xFFF2F4F7),
-    textSecondary: Color(0xFFA6AEC4),
-    textMuted: Color(0xFF7C86A2),
-    primary: Color(0xFF6366F1),
-    primaryHover: Color(0xFF818CF8),
-    primaryPressed: Color(0xFF4F46E5),
-    primarySoft: Color.fromRGBO(99, 102, 241, 0.16),
-    primaryRing: Color.fromRGBO(99, 102, 241, 0.30),
-    primaryText: Color(0xFFA5B4FC),
-    onPrimary: Color(0xFFFFFFFF),
-    panelGradient: _brandPanelGradient,
-    panelGlow: Color(0xFFFFFFFF),
-    accentMint: Color(0xFF2DD4BF),
-    accentSun: Color(0xFFFBBF24),
-    accentCoral: Color(0xFFFB7185),
-    success: Color(0xFF12B76A),
-    successSoft: Color.fromRGBO(18, 183, 106, 0.14),
-    warning: Color(0xFFF79009),
-    warningSoft: Color.fromRGBO(247, 144, 9, 0.14),
-    streak: Color(0xFFFF8A3D),
-    error: Color(0xFFD92D20),
-    errorSoft: Color.fromRGBO(217, 45, 32, 0.16),
-    info: Color(0xFF2E90FA),
-    infoSoft: Color.fromRGBO(46, 144, 250, 0.16),
+    bg: Color(0xFF14121B),
+    surface: Color(0xFF1E1B29),
+    surfaceAlt: Color(0xFF292536),
+    line: Color(0xFF3A3550),
+    ink: Color(0xFF17151F),
+    outline: Color(0xFFF6F1E7),
+    text: Color(0xFFF6F1E7),
+    textSecondary: Color(0xFFBDB7C9),
+    textMuted: Color(0xFF928CA3),
+    primary: Color(0xFFFF6B2C),
+    primaryHover: Color(0xFFF55F1E),
+    primaryPressed: Color(0xFFE5561A),
+    primarySoft: Color(0xFF3D251C),
+    onPrimary: Color(0xFF17151F),
+    primaryRing: Color.fromRGBO(255, 107, 44, 0.35),
+    primaryText: Color(0xFFFF8F5E),
+    sun: Color(0xFFFFD23F),
+    sunSoft: Color(0xFF3A3219),
+    lime: Color(0xFFB8F34B),
+    limeSoft: Color(0xFF263416),
+    tomato: Color(0xFFFF5A47),
+    tomatoSoft: Color(0xFF3D1E1C),
+    sky: Color(0xFF5CC8FF),
+    skySoft: Color(0xFF183040),
+    success: Color(0xFF8BE25C),
+    error: Color(0xFFFF8275),
+    info: Color(0xFF7AD4FF),
+    warning: Color(0xFFFFD23F),
     rankGold: Color(0xFFF5B301),
     rankSilver: Color(0xFFB8C0D0),
     rankBronze: Color(0xFFD9894B),
-    chartPalette: _sharedChartPalette,
+    chartPalette: _neoChartPalette,
   );
 
   @override
   AppTokens copyWith({
     Color? bg,
     Color? surface,
-    Color? surfaceSubtle,
-    Color? border,
-    Color? borderStrong,
+    Color? surfaceAlt,
+    Color? line,
+    Color? ink,
+    Color? outline,
     Color? text,
     Color? textSecondary,
     Color? textMuted,
@@ -235,23 +286,21 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? primaryHover,
     Color? primaryPressed,
     Color? primarySoft,
+    Color? onPrimary,
     Color? primaryRing,
     Color? primaryText,
-    Color? onPrimary,
-    LinearGradient? panelGradient,
-    Color? panelGlow,
-    Color? accentMint,
-    Color? accentSun,
-    Color? accentCoral,
+    Color? sun,
+    Color? sunSoft,
+    Color? lime,
+    Color? limeSoft,
+    Color? tomato,
+    Color? tomatoSoft,
+    Color? sky,
+    Color? skySoft,
     Color? success,
-    Color? successSoft,
-    Color? warning,
-    Color? warningSoft,
-    Color? streak,
     Color? error,
-    Color? errorSoft,
     Color? info,
-    Color? infoSoft,
+    Color? warning,
     Color? rankGold,
     Color? rankSilver,
     Color? rankBronze,
@@ -260,9 +309,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     return AppTokens(
       bg: bg ?? this.bg,
       surface: surface ?? this.surface,
-      surfaceSubtle: surfaceSubtle ?? this.surfaceSubtle,
-      border: border ?? this.border,
-      borderStrong: borderStrong ?? this.borderStrong,
+      surfaceAlt: surfaceAlt ?? this.surfaceAlt,
+      line: line ?? this.line,
+      ink: ink ?? this.ink,
+      outline: outline ?? this.outline,
       text: text ?? this.text,
       textSecondary: textSecondary ?? this.textSecondary,
       textMuted: textMuted ?? this.textMuted,
@@ -270,23 +320,21 @@ class AppTokens extends ThemeExtension<AppTokens> {
       primaryHover: primaryHover ?? this.primaryHover,
       primaryPressed: primaryPressed ?? this.primaryPressed,
       primarySoft: primarySoft ?? this.primarySoft,
+      onPrimary: onPrimary ?? this.onPrimary,
       primaryRing: primaryRing ?? this.primaryRing,
       primaryText: primaryText ?? this.primaryText,
-      onPrimary: onPrimary ?? this.onPrimary,
-      panelGradient: panelGradient ?? this.panelGradient,
-      panelGlow: panelGlow ?? this.panelGlow,
-      accentMint: accentMint ?? this.accentMint,
-      accentSun: accentSun ?? this.accentSun,
-      accentCoral: accentCoral ?? this.accentCoral,
+      sun: sun ?? this.sun,
+      sunSoft: sunSoft ?? this.sunSoft,
+      lime: lime ?? this.lime,
+      limeSoft: limeSoft ?? this.limeSoft,
+      tomato: tomato ?? this.tomato,
+      tomatoSoft: tomatoSoft ?? this.tomatoSoft,
+      sky: sky ?? this.sky,
+      skySoft: skySoft ?? this.skySoft,
       success: success ?? this.success,
-      successSoft: successSoft ?? this.successSoft,
-      warning: warning ?? this.warning,
-      warningSoft: warningSoft ?? this.warningSoft,
-      streak: streak ?? this.streak,
       error: error ?? this.error,
-      errorSoft: errorSoft ?? this.errorSoft,
       info: info ?? this.info,
-      infoSoft: infoSoft ?? this.infoSoft,
+      warning: warning ?? this.warning,
       rankGold: rankGold ?? this.rankGold,
       rankSilver: rankSilver ?? this.rankSilver,
       rankBronze: rankBronze ?? this.rankBronze,
@@ -297,15 +345,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
   @override
   AppTokens lerp(ThemeExtension<AppTokens>? other, double t) {
     if (other is! AppTokens) return this;
-    final int paletteLen = chartPalette.length;
+    final int len = chartPalette.length;
     return AppTokens(
       bg: Color.lerp(bg, other.bg, t) ?? bg,
       surface: Color.lerp(surface, other.surface, t) ?? surface,
-      surfaceSubtle:
-          Color.lerp(surfaceSubtle, other.surfaceSubtle, t) ?? surfaceSubtle,
-      border: Color.lerp(border, other.border, t) ?? border,
-      borderStrong:
-          Color.lerp(borderStrong, other.borderStrong, t) ?? borderStrong,
+      surfaceAlt: Color.lerp(surfaceAlt, other.surfaceAlt, t) ?? surfaceAlt,
+      line: Color.lerp(line, other.line, t) ?? line,
+      ink: Color.lerp(ink, other.ink, t) ?? ink,
+      outline: Color.lerp(outline, other.outline, t) ?? outline,
       text: Color.lerp(text, other.text, t) ?? text,
       textSecondary:
           Color.lerp(textSecondary, other.textSecondary, t) ?? textSecondary,
@@ -316,30 +363,26 @@ class AppTokens extends ThemeExtension<AppTokens> {
       primaryPressed:
           Color.lerp(primaryPressed, other.primaryPressed, t) ?? primaryPressed,
       primarySoft: Color.lerp(primarySoft, other.primarySoft, t) ?? primarySoft,
+      onPrimary: Color.lerp(onPrimary, other.onPrimary, t) ?? onPrimary,
       primaryRing: Color.lerp(primaryRing, other.primaryRing, t) ?? primaryRing,
       primaryText: Color.lerp(primaryText, other.primaryText, t) ?? primaryText,
-      onPrimary: Color.lerp(onPrimary, other.onPrimary, t) ?? onPrimary,
-      panelGradient:
-          LinearGradient.lerp(panelGradient, other.panelGradient, t) ??
-              panelGradient,
-      panelGlow: Color.lerp(panelGlow, other.panelGlow, t) ?? panelGlow,
-      accentMint: Color.lerp(accentMint, other.accentMint, t) ?? accentMint,
-      accentSun: Color.lerp(accentSun, other.accentSun, t) ?? accentSun,
-      accentCoral: Color.lerp(accentCoral, other.accentCoral, t) ?? accentCoral,
+      sun: Color.lerp(sun, other.sun, t) ?? sun,
+      sunSoft: Color.lerp(sunSoft, other.sunSoft, t) ?? sunSoft,
+      lime: Color.lerp(lime, other.lime, t) ?? lime,
+      limeSoft: Color.lerp(limeSoft, other.limeSoft, t) ?? limeSoft,
+      tomato: Color.lerp(tomato, other.tomato, t) ?? tomato,
+      tomatoSoft: Color.lerp(tomatoSoft, other.tomatoSoft, t) ?? tomatoSoft,
+      sky: Color.lerp(sky, other.sky, t) ?? sky,
+      skySoft: Color.lerp(skySoft, other.skySoft, t) ?? skySoft,
       success: Color.lerp(success, other.success, t) ?? success,
-      successSoft: Color.lerp(successSoft, other.successSoft, t) ?? successSoft,
-      warning: Color.lerp(warning, other.warning, t) ?? warning,
-      warningSoft: Color.lerp(warningSoft, other.warningSoft, t) ?? warningSoft,
-      streak: Color.lerp(streak, other.streak, t) ?? streak,
       error: Color.lerp(error, other.error, t) ?? error,
-      errorSoft: Color.lerp(errorSoft, other.errorSoft, t) ?? errorSoft,
       info: Color.lerp(info, other.info, t) ?? info,
-      infoSoft: Color.lerp(infoSoft, other.infoSoft, t) ?? infoSoft,
+      warning: Color.lerp(warning, other.warning, t) ?? warning,
       rankGold: Color.lerp(rankGold, other.rankGold, t) ?? rankGold,
       rankSilver: Color.lerp(rankSilver, other.rankSilver, t) ?? rankSilver,
       rankBronze: Color.lerp(rankBronze, other.rankBronze, t) ?? rankBronze,
       chartPalette: List<Color>.generate(
-        paletteLen,
+        len,
         (i) =>
             Color.lerp(
               chartPalette[i],

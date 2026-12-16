@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
-
+import '../../../core/widgets/arcade_widgets.dart';
 import '../../../core/motion.dart';
 import '../../../core/theme/app_tokens.dart';
 import 'widgets/auth_illustration_controller.dart';

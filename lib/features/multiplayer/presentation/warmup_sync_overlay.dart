@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
+
 import '../../../core/router/app_router.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../domain/multiplayer_models.dart';
 import '../providers/multiplayer_providers.dart';
 
@@ -47,10 +50,10 @@ class _WarmupSyncOverlayState extends ConsumerState<WarmupSyncOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
     final identity = ref.watch(multiplayerIdentityProvider);
     final roomAsync = ref.watch(roomStreamProvider(widget.roomCode));
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     ref.listen<AsyncValue<MultiplayerRoom?>>(
       roomStreamProvider(widget.roomCode),
@@ -71,37 +74,82 @@ class _WarmupSyncOverlayState extends ConsumerState<WarmupSyncOverlay> {
     final opponentReady = opponent?.warmupDone ?? false;
 
     return ColoredBox(
-      color: Colors.black54,
+      color: tokens.ink.withValues(alpha: 0.72),
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Card(
-            margin: const EdgeInsets.all(24),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Padding(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Container(
               padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(AppRadii.panel),
+                border: Border.all(color: tokens.outline, width: 2.0),
+                boxShadow: tokens.hardShadow,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(color: colorScheme.primary),
-                  const SizedBox(height: 18),
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: opponentReady ? tokens.lime : tokens.sun,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tokens.outline, width: 2.0),
+                    ),
+                    child: opponentReady
+                        ? Icon(
+                            Symbols.check_rounded,
+                            weight: 700,
+                            size: 26,
+                            color: tokens.ink,
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.8,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(tokens.ink),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 16),
                   Text(
                     opponentReady
                         ? 'Opponent is ready — launching race!'
-                        : 'Waiting for ${opponent?.displayName ?? 'opponent'}...',
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                        : 'Waiting for ${opponent?.displayName ?? 'opponent'}…',
+                    style: textTheme.titleLarge?.copyWith(
+                      color: tokens.text,
+                      fontWeight: FontWeight.w800,
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: Border.all(color: tokens.line, width: 1.5),
+                    ),
+                    child: Text(
+                      'Warm-up locked: ${(widget.myWarmupTimeMs / 1000).toStringAsFixed(1)}s',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: tokens.text,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
-                    'Your Warm-Up time is locked at ${(widget.myWarmupTimeMs / 1000).toStringAsFixed(1)}s. '
                     'Both players will jump into the arena at the exact same moment.',
                     style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                      color: tokens.textSecondary,
                     ),
                     textAlign: TextAlign.center,
                   ),

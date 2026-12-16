@@ -71,3 +71,37 @@
 2. **禁止彩色发光阴影**：除输入框聚焦环 `primaryRing` 外，按钮与卡片只允许中性灰阴影（`e1`–`e3`）。
 3. **禁止虚构 Logo / 占位图标**：本应用无 Logo，禁止使用 `layers` 等通用图标冒充品牌 Logo，仅用纯文本 `"Jump & Learn"`。
 4. **禁止 `ColorScheme.fromSeed`**：Light / Dark 主题必须显式映射全部语义色。
+
+---
+
+## 6. Selection State Spec (`SelectableCard` & `StepSection`)
+
+* **默认态**：`surface` 底 + `1px border`，无阴影；Hover 描边切换 `borderStrong` 并抬升至中性阴影 `e2`。
+* **选中态**：`primarySoft` 底 + `2px primary` 描边（`200ms` 渐变）+ 右上角 `22px` 圆形 `primary` 对勾徽章（`scale 0 → 1`, `240ms easeOutBack`）。
+* **步骤完成态**：`StepSection` 左侧 `28px` 数字圆标由 `primarySoft` 切换为 `success` 实心圆 + 白色对勾（`200ms`）。
+
+---
+
+## 7. Difficulty Color Spec
+
+| 难度 | 主色 Token (Light / Dark) | 12% 软底 Token | 显示文案 |
+| :--- | :--- | :--- | :--- |
+| Easy | `difficultyEasy` (`#12B76A` / `#32D583`) | `difficultyEasySoft` | `Easy`（禁止全大写） |
+| Medium | `difficultyMedium` (`#F79009` / `#FDB022`) | `difficultyMediumSoft` | `Medium` |
+| Hard | `difficultyHard` (`#F04438` / `#F97066`) | `difficultyHardSoft` | `Hard` |
+
+---
+
+## 8. Study & Gamification Metrics Spec (Real-Data-Only)
+
+* **XP 进度条 (`XpBar`)**：高 `10px`、圆角 `999`，常规表面使用 `xpBarGradient`（`#4F46E5 → #2DD4BF`），深色渐变面板内使用白 `24%` 轨道 + 白色填充；填充动效 `800ms easeOutCubic` 同步数字计数；`disableAnimations` 开启时直接显示终值。
+* **指标胶囊 (`StatChip`)**：连胜用 `streak`（`#FF8A3D`）、XP/奖励用 `accentSun`（`#FBBF24`）、卡片/学习元数据用 `textSecondary` + `surfaceSubtle`。
+* **严格降级原则**：只渲染后端真实存在的字段，严禁伪造等级、XP、连胜或分数；数据缺失时隐藏对应徽章并降级为简洁的学习欢迎卡片。
+
+---
+
+## 9. Launch Countdown Transition Spec
+
+* 点击 Start 后先展示全屏 3-2-1 倒计时层（`LobbyCountdownOverlay`），每个数字停留 `700ms`，使用 `scale 0.6 → 1.0` + `fade` 动画，并通过 `Semantics(liveRegion: true)` 播报。
+* 开启系统减少动画（`MediaQuery.disableAnimations`）时取消缩放，改为 `100ms` 淡入淡出。
+* 若启动流程报错，立即取消倒计时并在面板内以行内错误条反馈。

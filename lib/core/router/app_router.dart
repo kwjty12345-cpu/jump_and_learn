@@ -8,7 +8,6 @@ import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/profile_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
-import '../../features/auth/presentation/reset_password_screen.dart';
 import '../../features/auth/presentation/widgets/auth_scaffold.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/leaderboard/presentation/leaderboard_screen.dart';
@@ -29,7 +28,6 @@ class AppRoutes {
   static const login = '/login';
   static const register = '/register';
   static const forgot = '/forgot';
-  static const resetPassword = '/reset-password';
   static const profile = '/profile';
   static const lobby = '/lobby';
   static const room = '/room';
@@ -88,6 +86,9 @@ CustomTransitionPage<void> _buildAuthTransitionPage({
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  // Keep the browser URL bar synchronized on imperative push/pop (e.g. #/profile)
+  GoRouter.optionURLReflectsImperativeAPIs = true;
+
   final refreshNotifier = _RouterRefreshNotifier();
   ref.onDispose(refreshNotifier.dispose);
 
@@ -117,8 +118,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final isAuthPage = loc == AppRoutes.login ||
           loc == AppRoutes.register ||
-          loc == AppRoutes.forgot ||
-          loc == AppRoutes.resetPassword;
+          loc == AppRoutes.forgot;
 
       // 2. Unauthenticated -> force /login
       if (firebaseUser == null) {
@@ -172,6 +172,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => _buildAuthTransitionPage(
               context: context,
               state: state,
+              maxWidth: 480,
               child: const LoginScreen(),
             ),
           ),
@@ -189,15 +190,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => _buildAuthTransitionPage(
               context: context,
               state: state,
+              maxWidth: 480,
               child: const ForgotPasswordScreen(),
-            ),
-          ),
-          GoRoute(
-            path: AppRoutes.resetPassword,
-            pageBuilder: (context, state) => _buildAuthTransitionPage(
-              context: context,
-              state: state,
-              child: const ResetPasswordScreen(),
             ),
           ),
         ],
@@ -209,38 +203,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.lobby,
         builder: (context, state) {
-          return Stack(
-            children: [
-              LobbyScreen(
-                onStartGame: ({
-                  required discipline,
-                  required topicId,
-                  required difficulty,
-                  required isMultiplayer,
-                }) {
-                  ref.read(gameSessionProvider.notifier).setConfig(
-                        discipline: discipline,
-                        topicId: topicId,
-                        difficulty: difficulty,
-                        isMultiplayer: isMultiplayer,
-                      );
-                  context.go(isMultiplayer ? AppRoutes.room : AppRoutes.warmup);
-                },
-                onLeaderboardTap: () => context.push(AppRoutes.leaderboard),
-              ),
-              Positioned(
-                right: 16,
-                bottom: 16,
-                child: SafeArea(
-                  child: FloatingActionButton.extended(
-                    heroTag: 'profile_fab',
-                    onPressed: () => context.push(AppRoutes.profile),
-                    icon: const Icon(Icons.person_outline),
-                    label: const Text('Profile'),
-                  ),
-                ),
-              ),
-            ],
+          return LobbyScreen(
+            onStartGame: ({
+              required discipline,
+              required topicId,
+              required difficulty,
+              required isMultiplayer,
+            }) {
+              ref.read(gameSessionProvider.notifier).setConfig(
+                    discipline: discipline,
+                    topicId: topicId,
+                    difficulty: difficulty,
+                    isMultiplayer: isMultiplayer,
+                  );
+              context.go(isMultiplayer ? AppRoutes.room : AppRoutes.warmup);
+            },
+            onLeaderboardTap: () => context.push(AppRoutes.leaderboard),
           );
         },
       ),

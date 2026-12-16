@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/app_models.dart';
 import '../core/providers/game_session_provider.dart';
+import '../core/theme/app_tokens.dart';
+import '../core/widgets/arcade_widgets.dart';
 import '../features/multiplayer/domain/multiplayer_models.dart';
 import '../features/multiplayer/presentation/race_progress_hud.dart';
 import '../features/multiplayer/providers/multiplayer_providers.dart';
@@ -68,7 +70,8 @@ class _GamePageState extends ConsumerState<GamePage> {
     game?.phaseNotifier.removeListener(_onGamePhaseChanged);
   }
 
-  /// 根据 6 位 roomCode 生成跨端一致的地图种子，确保双方在同一张赛道上同屏竞赛
+  /// Generates a deterministic course seed from the 6-digit roomCode so both
+  /// multiplayer clients race on the exact same platform layout.
   int _seedFromRoomCode(String roomCode) {
     int hash = 17;
     for (final int unit in roomCode.trim().toUpperCase().codeUnits) {
@@ -228,7 +231,10 @@ class _GamePageState extends ConsumerState<GamePage> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
     final roomCode = widget.roomCode;
+
     if (roomCode != null) {
       ref.listen<AsyncValue<MultiplayerRoom?>>(
         roomStreamProvider(roomCode),
@@ -246,49 +252,67 @@ class _GamePageState extends ConsumerState<GamePage> {
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0D12),
+      backgroundColor: tokens.bg,
       body: questionsAsync.when(
-        loading: () => const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: Color(0xFFF43F8E)),
-              SizedBox(height: 16),
-              Text(
-                'Preparing arena & quiz deck...',
-                style: TextStyle(color: Colors.white70),
+        loading: () => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(AppRadii.card),
+                border: Border.all(color: tokens.outline, width: 2.0),
+                boxShadow: tokens.hardShadow,
               ),
-            ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: tokens.sun,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: tokens.outline, width: 2.0),
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.8,
+                      valueColor: AlwaysStoppedAnimation<Color>(tokens.ink),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Preparing arena & quiz deck…',
+                    style: textTheme.titleMedium?.copyWith(
+                      color: tokens.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
         error: (error, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.error_outline,
-                  color: Colors.redAccent,
-                  size: 48,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: ArcadeEmptyState(
+                icon: Icons.error_outline_rounded,
+                isError: true,
+                title: 'Failed to load quiz deck',
+                subtitle: '$error',
+                actionLabel: 'Retry',
+                onAction: () => ref.invalidate(
+                  randomizedQuestionsProvider((
+                    topicId: widget.topicId,
+                    difficulty: widget.difficulty,
+                  )),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  'Failed to load quiz questions:\n$error',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => ref.invalidate(
-                    randomizedQuestionsProvider((
-                      topicId: widget.topicId,
-                      difficulty: widget.difficulty,
-                    )),
-                  ),
-                  child: const Text('Retry'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
