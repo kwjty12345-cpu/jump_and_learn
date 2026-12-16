@@ -1,24 +1,25 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/app_models.dart';
+import '../../../core/motion.dart';
 import '../../../core/providers/game_session_provider.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/arcade_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/leaderboard_provider.dart';
 
 class ResultScreen extends ConsumerStatefulWidget {
-  // Time information
   final int warmupTimeMs;
   final int gameplayTimeMs;
 
-  // Game information
   final String discipline;
   final String topicId;
   final String difficulty;
   final String mode;
 
-  // Navigation callbacks
   final VoidCallback onViewLeaderboard;
   final VoidCallback onReturnToLobby;
 
@@ -39,16 +40,6 @@ class ResultScreen extends ConsumerStatefulWidget {
 }
 
 class _ResultScreenState extends ConsumerState<ResultScreen> {
-  static const Color _inkColor = Color(0xFF1F2540);
-  static const Color _mutedInk = Color(0xFF475569);
-  static const Color _primaryPink = Color(0xFFFF4D8D);
-  static const Color _primaryPinkLight = Color(0xFFFF7BAC);
-  static const Color _accentPurple = Color(0xFF6C5CE7);
-  static const Color _mintGreen = Color(0xFF00C2A8);
-  static const Color _warmGold = Color(0xFFFFB84D);
-  static const Color _successGreen = Color(0xFF16A34A);
-  static const Color _errorCoral = Color(0xFFF43F5E);
-
   late Future<void> _saveFuture;
 
   int get totalTimeMs => widget.warmupTimeMs + widget.gameplayTimeMs;
@@ -59,7 +50,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     _saveFuture = _saveResult();
   }
 
-  /// Unified MM:SS.d format matching in-game HUD stopwatch
+  /// Unified MM:SS.d format matching in-game HUD stopwatch.
   String formatTime(int milliseconds) {
     final safeMs = milliseconds < 0 ? 0 : milliseconds;
     final seconds = safeMs ~/ 1000;
@@ -119,17 +110,15 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     int stars,
     String title,
     String subtitle,
-    Color trophyColor,
-    Color haloColor,
+    Color badgeFill,
     IconData icon,
-  }) _resolvePerformanceTier(double accuracyPct, int falls) {
+  }) _resolvePerformanceTier(AppTokens tokens, double accuracyPct, int falls) {
     if (accuracyPct >= 80.0 && falls == 0) {
       return (
         stars: 3,
         title: 'Outstanding!',
         subtitle: 'Flawless jumps and sharp answers from start to finish.',
-        trophyColor: _warmGold,
-        haloColor: const Color(0xFFFEF3C7),
+        badgeFill: tokens.sun,
         icon: Icons.emoji_events_rounded,
       );
     }
@@ -137,9 +126,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
       return (
         stars: 2,
         title: 'Well Done!',
-        subtitle: 'Solid run — push for 80%+ accuracy with zero misses for 3 stars.',
-        trophyColor: _accentPurple,
-        haloColor: const Color(0xFFEDE9FE),
+        subtitle:
+            'Solid run — push for 80%+ accuracy with zero misses for 3 stars.',
+        badgeFill: tokens.lime,
         icon: Icons.military_tech_rounded,
       );
     }
@@ -147,37 +136,35 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
       stars: 1,
       title: 'Keep Going!',
       subtitle: 'Good practice! Review the flashcards and try another run.',
-      trophyColor: _primaryPink,
-      haloColor: const Color(0xFFFFE4EF),
+      badgeFill: tokens.sky,
       icon: Icons.auto_awesome_rounded,
     );
   }
 
-  Widget _buildSaveBadge() {
+  Widget _buildSaveBadge(AppTokens tokens, TextTheme textTheme) {
     return FutureBuilder<void>(
       future: _saveFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return _StatusPill(
-            bg: Colors.white.withValues(alpha: 0.85),
-            border: const Color(0xFFCBD5E1),
-            child: const Row(
+            bg: tokens.surfaceAlt,
+            border: tokens.line,
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
                   width: 13,
                   height: 13,
                   child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: _primaryPink,
+                    strokeWidth: 2.2,
+                    valueColor: AlwaysStoppedAnimation<Color>(tokens.primary),
                   ),
                 ),
-                SizedBox(width: 7),
+                const SizedBox(width: 7),
                 Text(
                   'Saving…',
-                  style: TextStyle(
-                    color: _inkColor,
-                    fontSize: 12.5,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: tokens.text,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -189,21 +176,20 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
         if (snapshot.hasError) {
           return InkWell(
             onTap: retrySaving,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppRadii.pill),
             child: _StatusPill(
-              bg: const Color(0xFFFFF1F2),
-              border: _errorCoral.withValues(alpha: 0.55),
-              child: const Row(
+              bg: tokens.tomatoSoft,
+              border: tokens.error,
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.refresh_rounded, size: 15, color: _errorCoral),
-                  SizedBox(width: 5),
+                  Icon(Icons.refresh_rounded, size: 15, color: tokens.error),
+                  const SizedBox(width: 5),
                   Text(
                     'Save failed · Retry',
-                    style: TextStyle(
-                      color: Color(0xFFBE123C),
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: tokens.error,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -213,18 +199,17 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
         }
 
         return _StatusPill(
-          bg: const Color(0xFFECFDF5),
-          border: const Color(0xFF86EFAC),
-          child: const Row(
+          bg: tokens.limeSoft,
+          border: tokens.outline,
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.check_circle_rounded, size: 15, color: _successGreen),
-              SizedBox(width: 5),
+              Icon(Icons.check_circle_rounded, size: 15, color: tokens.success),
+              const SizedBox(width: 5),
               Text(
                 'Result Saved',
-                style: TextStyle(
-                  color: Color(0xFF166534),
-                  fontSize: 12.5,
+                style: textTheme.bodySmall?.copyWith(
+                  color: tokens.ink,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -235,73 +220,83 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     );
   }
 
-  Widget _buildTag(String text, Color bg, Color fg) {
+  Widget _buildTag(
+    String text, {
+    required Color bg,
+    required Color border,
+    required Color fg,
+    required TextTheme textTheme,
+  }) {
     if (text.isEmpty) return const SizedBox.shrink();
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: border, width: 1.5),
       ),
       child: Text(
         text,
-        style: TextStyle(
+        style: textTheme.bodySmall?.copyWith(
+          fontSize: 12,
           color: fg,
-          fontSize: 12.5,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.2,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
   }
 
   Widget _buildKpiTile({
+    required AppTokens tokens,
+    required TextTheme textTheme,
     required String label,
     required String value,
     required IconData icon,
-    required Color accent,
-    bool monospace = false,
+    required Color badgeFill,
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          color: tokens.surfaceAlt,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: tokens.line, width: 2.0),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(7),
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.14),
-                shape: BoxShape.circle,
+                color: badgeFill,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: tokens.outline, width: 1.8),
               ),
-              child: Icon(icon, size: 19, color: accent),
+              child: Icon(icon, size: 18, color: tokens.ink),
             ),
             const SizedBox(height: 8),
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 value,
-                style: TextStyle(
-                  color: _inkColor,
+                style: textTheme.headlineMedium?.copyWith(
                   fontSize: 21,
-                  fontWeight: FontWeight.w900,
-                  fontFamily: monospace ? 'monospace' : null,
+                  color: tokens.text,
+                  fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
               label,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _mutedInk,
-                fontSize: 12.5,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                color: tokens.textSecondary,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -313,342 +308,290 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+    final bool reduceMotion = AppMotion.reduceMotion(context);
     final session = ref.watch(gameSessionProvider);
     final rawAccuracy = session.accuracy;
     final double accuracyPct =
         (rawAccuracy <= 1 ? rawAccuracy * 100 : rawAccuracy).clamp(0.0, 100.0);
-    final tier = _resolvePerformanceTier(accuracyPct, session.falls);
-    final bool isNarrow = MediaQuery.sizeOf(context).width < 500;
+    final tier = _resolvePerformanceTier(tokens, accuracyPct, session.falls);
 
-    final Color accuracyAccent = accuracyPct >= 80
-        ? _successGreen
-        : (accuracyPct >= 50 ? _accentPurple : _errorCoral);
-    final Color missAccent =
-        session.falls == 0 ? _mintGreen : const Color(0xFFD97706);
+    final double screenW = MediaQuery.sizeOf(context).width;
+    final bool isNarrow = screenW < 520;
+    const double maxWidth = 620.0;
+    final double horizontalPadding = isNarrow ? 16.0 : 24.0;
+
+    final Color accuracyBadge = accuracyPct >= 80
+        ? tokens.lime
+        : (accuracyPct >= 50 ? tokens.sun : tokens.tomato);
+    final Color missBadge = session.falls == 0 ? tokens.lime : tokens.sun;
+
+    final Widget summaryCard = Container(
+      padding: EdgeInsets.all(isNarrow ? 18 : 22),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        border: Border.all(color: tokens.outline, width: 2.0),
+        boxShadow: tokens.hardShadow,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Pixel-arcade trophy medallion + Neo-Arcade StarRating
+          Center(
+            child: Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: tier.badgeFill,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: tokens.outline, width: 2.0),
+                boxShadow: tokens.chipHardShadow,
+              ),
+              child: Icon(tier.icon, size: 30, color: tokens.ink),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: StarRating(
+              filledStars: tier.stars,
+              fillColor: tokens.sun,
+              size: 26,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          Text(
+            tier.title,
+            textAlign: TextAlign.center,
+            style: textTheme.headlineMedium?.copyWith(
+              fontSize: 26,
+              color: tokens.text,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            tier.subtitle,
+            textAlign: TextAlign.center,
+            style: textTheme.bodySmall?.copyWith(
+              color: tokens.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Context chips (zero pink/purple)
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _buildTag(
+                widget.discipline,
+                bg: tokens.surfaceAlt,
+                border: tokens.line,
+                fg: tokens.text,
+                textTheme: textTheme,
+              ),
+              _buildTag(
+                _capitalize(widget.difficulty),
+                bg: tokens.difficultySoftColor(widget.difficulty),
+                border: tokens.outline,
+                fg: tokens.text,
+                textTheme: textTheme,
+              ),
+              _buildTag(
+                _capitalize(widget.mode),
+                bg: tokens.skySoft,
+                border: tokens.outline,
+                fg: tokens.text,
+                textTheme: textTheme,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // 3-Column KPI Strip
+          Row(
+            children: [
+              _buildKpiTile(
+                tokens: tokens,
+                textTheme: textTheme,
+                label: 'Accuracy',
+                value: '${accuracyPct.toStringAsFixed(0)}%',
+                icon: Icons.track_changes_rounded,
+                badgeFill: accuracyBadge,
+              ),
+              const SizedBox(width: 10),
+              _buildKpiTile(
+                tokens: tokens,
+                textTheme: textTheme,
+                label: 'Total Time',
+                value: formatTime(totalTimeMs),
+                icon: Icons.timer_rounded,
+                badgeFill: tokens.primary,
+              ),
+              const SizedBox(width: 10),
+              _buildKpiTile(
+                tokens: tokens,
+                textTheme: textTheme,
+                label: 'Missed Jumps',
+                value: '${session.falls}',
+                icon: session.falls == 0
+                    ? Icons.verified_rounded
+                    : Icons.warning_amber_rounded,
+                badgeFill: missBadge,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Compact Time Breakdown Bar
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: tokens.surfaceAlt,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: tokens.line, width: 1.5),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                _BreakdownItem(
+                  icon: Icons.menu_book_rounded,
+                  label: 'Warm-Up',
+                  value: formatTime(widget.warmupTimeMs),
+                ),
+                Text(
+                  '·',
+                  style: TextStyle(
+                    color: tokens.textMuted,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                _BreakdownItem(
+                  icon: Icons.sports_esports_rounded,
+                  label: 'Gameplay',
+                  value: formatTime(widget.gameplayTimeMs),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          _buildActionButtons(isNarrow),
+        ],
+      ),
+    );
 
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFFCFE8FF),
-              Color(0xFFEAF4FF),
-              Color(0xFFFFF3E6),
-            ],
-            stops: [0.0, 0.58, 1.0],
-          ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isNarrow ? 16 : 24,
-                  vertical: 14,
+      backgroundColor: tokens.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Dedicated top bar prevents header clipping on compact viewports
+            Container(
+              height: isNarrow ? 56 : 60,
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border(
+                  bottom: BorderSide(color: tokens.outline, width: 2.0),
                 ),
+              ),
+              child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - 28,
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 600),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Integrated Top Header (never overlaps content)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Game Results',
-                                style: TextStyle(
-                                  color: _inkColor,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                              _buildSaveBadge(),
-                            ],
+                  constraints: const BoxConstraints(maxWidth: maxWidth),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                    ),
+                    child: Row(
+                      children: [
+                        Text(
+                          'Game Results',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontSize: isNarrow ? 18 : 20,
+                            color: tokens.text,
+                            fontWeight: FontWeight.w800,
                           ),
-                          const SizedBox(height: 12),
-
-                          // Main Elevated White Summary Card
-                          Container(
-                            padding: EdgeInsets.all(isNarrow ? 18 : 24),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.9),
-                                width: 1.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF334155)
-                                      .withValues(alpha: 0.12),
-                                  blurRadius: 28,
-                                  offset: const Offset(0, 12),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // Tier Badge + 1-3 Stars
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(14),
-                                      decoration: BoxDecoration(
-                                        color: tier.haloColor,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        tier.icon,
-                                        size: 38,
-                                        color: tier.trophyColor,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: List.generate(3, (i) {
-                                    final bool earned = i < tier.stars;
-                                    return Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 3),
-                                      child: Icon(
-                                        earned
-                                            ? Icons.star_rounded
-                                            : Icons.star_outline_rounded,
-                                        size: 28,
-                                        color: earned
-                                            ? _warmGold
-                                            : const Color(0xFFCBD5E1),
-                                      ),
-                                    );
-                                  }),
-                                ),
-                                const SizedBox(height: 8),
-
-                                // Performance Title & Subtitle
-                                Text(
-                                  tier.title,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: _inkColor,
-                                    fontSize: 25,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  tier.subtitle,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: _mutedInk,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.35,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Discipline / Difficulty / Mode Chips
-                                Wrap(
-                                  alignment: WrapAlignment.center,
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    _buildTag(
-                                      widget.discipline,
-                                      const Color(0xFFEEF2FF),
-                                      _accentPurple,
-                                    ),
-                                    _buildTag(
-                                      _capitalize(widget.difficulty),
-                                      const Color(0xFFFFF0F6),
-                                      const Color(0xFFBE185D),
-                                    ),
-                                    _buildTag(
-                                      _capitalize(widget.mode),
-                                      const Color(0xFFECFDF5),
-                                      const Color(0xFF0F766E),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 18),
-
-                                // Primary 3-Column KPI Strip (fits cleanly in one view)
-                                Row(
-                                  children: [
-                                    _buildKpiTile(
-                                      label: 'Accuracy',
-                                      value: '${accuracyPct.toStringAsFixed(0)}%',
-                                      icon: Icons.track_changes_rounded,
-                                      accent: accuracyAccent,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _buildKpiTile(
-                                      label: 'Total Time',
-                                      value: formatTime(totalTimeMs),
-                                      icon: Icons.timer_rounded,
-                                      accent: _primaryPink,
-                                      monospace: true,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _buildKpiTile(
-                                      label: 'Missed Jumps',
-                                      value: '${session.falls}',
-                                      icon: session.falls == 0
-                                          ? Icons.verified_rounded
-                                          : Icons.warning_amber_rounded,
-                                      accent: missAccent,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Compact Time Breakdown Strip
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 9,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Wrap(
-                                    alignment: WrapAlignment.center,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 14,
-                                    runSpacing: 4,
-                                    children: [
-                                      _BreakdownItem(
-                                        icon: Icons.menu_book_rounded,
-                                        label: 'Warm-Up',
-                                        value: formatTime(widget.warmupTimeMs),
-                                      ),
-                                      const Text(
-                                        '·',
-                                        style: TextStyle(
-                                          color: Color(0xFF94A3B8),
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                      _BreakdownItem(
-                                        icon: Icons.sports_esports_rounded,
-                                        label: 'Gameplay',
-                                        value:
-                                            formatTime(widget.gameplayTimeMs),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 18),
-
-                                // Clear Primary / Secondary Action Buttons (52px high)
-                                _buildActionButtons(isNarrow),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        const Spacer(),
+                        _buildSaveBadge(tokens, textTheme),
+                      ],
                     ),
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                      vertical: 16,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: (constraints.maxHeight - 32).clamp(
+                          0.0,
+                          double.infinity,
+                        ),
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: maxWidth),
+                          child: reduceMotion
+                              ? summaryCard
+                              : summaryCard
+                                  .animate()
+                                  .fadeIn(
+                                    duration: AppMotion.pageEnterDuration,
+                                    curve: Curves.easeOut,
+                                  )
+                                  .scale(
+                                    begin: const Offset(
+                                      AppMotion.pageEnterScaleFrom,
+                                      AppMotion.pageEnterScaleFrom,
+                                    ),
+                                    end: const Offset(1, 1),
+                                    duration: AppMotion.pageEnterDuration,
+                                    curve: AppMotion.pageEnterCurve,
+                                  ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildActionButtons(bool isNarrow) {
-    final Widget leaderboardBtn = Semantics(
-      button: true,
-      label: 'View Leaderboard',
-      child: Container(
-        height: 52,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [_primaryPink, _primaryPinkLight],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: _primaryPink.withValues(alpha: 0.32),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onViewLeaderboard,
-            borderRadius: BorderRadius.circular(16),
-            child: const Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.leaderboard_rounded, size: 20, color: Colors.white),
-                  SizedBox(width: 8),
-                  Text(
-                    'Leaderboard',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    final Widget lobbyBtn = ArcadeButton(
+      label: 'Return to Lobby',
+      variant: ArcadeButtonVariant.secondary,
+      height: 52,
+      leadingIcon: Icons.home_rounded,
+      onPressed: widget.onReturnToLobby,
     );
 
-    final Widget lobbyBtn = Semantics(
-      button: true,
-      label: 'Return to Lobby',
-      child: SizedBox(
-        height: 52,
-        child: OutlinedButton.icon(
-          onPressed: widget.onReturnToLobby,
-          icon: const Icon(Icons.home_rounded, size: 20, color: _inkColor),
-          label: const Text(
-            'Return to Lobby',
-            style: TextStyle(
-              color: _inkColor,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          style: OutlinedButton.styleFrom(
-            backgroundColor: Colors.white,
-            side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-        ),
-      ),
+    final Widget leaderboardBtn = ArcadeButton(
+      label: 'Leaderboard',
+      variant: ArcadeButtonVariant.primary,
+      height: 52,
+      leadingIcon: Icons.leaderboard_rounded,
+      onPressed: widget.onViewLeaderboard,
     );
 
     if (isNarrow) {
@@ -663,6 +606,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     }
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(flex: 5, child: lobbyBtn),
         const SizedBox(width: 12),
@@ -685,11 +629,11 @@ class _StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border, width: 1.2),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: border, width: 1.5),
       ),
       child: child,
     );
@@ -708,27 +652,27 @@ class _BreakdownItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: const Color(0xFF64748B)),
+        Icon(icon, size: 15, color: tokens.textSecondary),
         const SizedBox(width: 5),
         Text(
           '$label ',
-          style: const TextStyle(
-            color: Color(0xFF475569),
-            fontSize: 12.5,
+          style: textTheme.bodySmall?.copyWith(
+            color: tokens.textSecondary,
             fontWeight: FontWeight.w600,
           ),
         ),
         Text(
           value,
-          style: const TextStyle(
-            color: Color(0xFF1F2540),
-            fontSize: 13,
+          style: textTheme.labelMedium?.copyWith(
+            color: tokens.text,
             fontWeight: FontWeight.w800,
-            fontFamily: 'monospace',
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],

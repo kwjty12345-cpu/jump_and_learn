@@ -1,11 +1,14 @@
+import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/admin/presentation/admin_dashboard_screen.dart';
+import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/profile_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
+import '../../features/auth/presentation/widgets/auth_scaffold.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/leaderboard/presentation/leaderboard_screen.dart';
 import '../../features/leaderboard/presentation/result_screen.dart';
@@ -16,6 +19,7 @@ import '../../features/teacher/presentation/teacher_dashboard_screen.dart';
 import '../../features/warmup/presentation/warmup_screen.dart';
 import '../../game/game_page.dart';
 import '../constants/app_enums.dart';
+import '../motion.dart';
 import '../providers/game_session_provider.dart';
 import '../widgets/role_loading_screen.dart';
 
@@ -23,6 +27,7 @@ class AppRoutes {
   static const loading = '/loading';
   static const login = '/login';
   static const register = '/register';
+  static const forgot = '/forgot';
   static const profile = '/profile';
   static const lobby = '/lobby';
   static const room = '/room';
@@ -38,7 +43,52 @@ class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
 }
 
+CustomTransitionPage<void> _buildAuthTransitionPage({
+  required BuildContext context,
+  required GoRouterState state,
+  required Widget child,
+  double maxWidth = 480,
+}) {
+  final reduceMotion = AppMotion.reduceMotion(context);
+  final duration = reduceMotion
+      ? AppMotion.reducedMotionFade
+      : AppMotion.routeTransitionDuration;
+
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: AuthPageScrollContainer(
+      maxWidth: maxWidth,
+      child: child,
+    ),
+    transitionDuration: duration,
+    reverseTransitionDuration: duration,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final bool isTransitioning =
+          animation.status != AnimationStatus.completed ||
+          secondaryAnimation.status != AnimationStatus.dismissed;
+
+      final Widget transitionChild = AppMotion.reduceMotion(context)
+          ? FadeTransition(opacity: animation, child: child)
+          : SharedAxisTransition(
+              animation: animation,
+              secondaryAnimation: secondaryAnimation,
+              transitionType: SharedAxisTransitionType.horizontal,
+              fillColor: Colors.transparent,
+              child: child,
+            );
+
+      return IgnorePointer(
+        ignoring: isTransitioning,
+        child: transitionChild,
+      );
+    },
+  );
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
+  // Keep the browser URL bar synchronized on imperative push/pop (e.g. #/profile)
+  GoRouter.optionURLReflectsImperativeAPIs = true;
+
   final refreshNotifier = _RouterRefreshNotifier();
   ref.onDispose(refreshNotifier.dispose);
 
@@ -66,7 +116,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return loc == AppRoutes.loading ? null : AppRoutes.loading;
       }
 
-      final isAuthPage = loc == AppRoutes.login || loc == AppRoutes.register;
+      final isAuthPage = loc == AppRoutes.login ||
+          loc == AppRoutes.register ||
+          loc == AppRoutes.forgot;
 
       // 2. Unauthenticated -> force /login
       if (firebaseUser == null) {
@@ -81,7 +133,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         UserRole.admin => AppRoutes.admin,
       };
 
-      // Leave login/register/loading once signed in
+      // Leave auth/loading pages once signed in
       if (isAuthPage || loc == AppRoutes.loading) {
         return homeRoute;
       }
@@ -112,13 +164,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.loading,
         builder: (context, state) => const RoleLoadingScreen(),
       ),
-      GoRoute(
-        path: AppRoutes.login,
-        builder: (context, state) => const LoginScreen(),
-      ),
-      GoRoute(
-        path: AppRoutes.register,
-        builder: (context, state) => const RegisterScreen(),
+      ShellRoute(
+        builder: (context, state, child) => AuthScaffold(child: child),
+        routes: [
+          GoRoute(
+            path: AppRoutes.login,
+            pageBuilder: (context, state) => _buildAuthTransitionPage(
+              context: context,
+              state: state,
+              maxWidth: 480,
+              child: const LoginScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.register,
+            pageBuilder: (context, state) => _buildAuthTransitionPage(
+              context: context,
+              state: state,
+              maxWidth: 520,
+              child: const RegisterScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.forgot,
+            pageBuilder: (context, state) => _buildAuthTransitionPage(
+              context: context,
+              state: state,
+              maxWidth: 480,
+              child: const ForgotPasswordScreen(),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.profile,
@@ -127,38 +203,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.lobby,
         builder: (context, state) {
-          return Stack(
-            children: [
-              LobbyScreen(
-                onStartGame: ({
-                  required discipline,
-                  required topicId,
-                  required difficulty,
-                  required isMultiplayer,
-                }) {
-                  ref.read(gameSessionProvider.notifier).setConfig(
-                        discipline: discipline,
-                        topicId: topicId,
-                        difficulty: difficulty,
-                        isMultiplayer: isMultiplayer,
-                      );
-                  context.go(isMultiplayer ? AppRoutes.room : AppRoutes.warmup);
-                },
-                onLeaderboardTap: () => context.push(AppRoutes.leaderboard),
-              ),
-              Positioned(
-                right: 16,
-                bottom: 16,
-                child: SafeArea(
-                  child: FloatingActionButton.extended(
-                    heroTag: 'profile_fab',
-                    onPressed: () => context.push(AppRoutes.profile),
-                    icon: const Icon(Icons.person_outline),
-                    label: const Text('Profile'),
-                  ),
-                ),
-              ),
-            ],
+          return LobbyScreen(
+            onStartGame: ({
+              required discipline,
+              required topicId,
+              required difficulty,
+              required isMultiplayer,
+            }) {
+              ref.read(gameSessionProvider.notifier).setConfig(
+                    discipline: discipline,
+                    topicId: topicId,
+                    difficulty: difficulty,
+                    isMultiplayer: isMultiplayer,
+                  );
+              context.go(isMultiplayer ? AppRoutes.room : AppRoutes.warmup);
+            },
+            onLeaderboardTap: () => context.push(AppRoutes.leaderboard),
           );
         },
       ),

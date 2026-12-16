@@ -24,14 +24,15 @@ class PlatformComponent extends PositionComponent {
   double _entryElapsed = 0.0;
 
   late final double _floatPhaseOffset = index * 1.37;
+
   late final TextPainter _startLabelPainter = TextPainter(
     text: const TextSpan(
       text: 'START',
       style: TextStyle(
-        color: Color(0xFF0F766E),
-        fontSize: 13.5,
+        color: _ink,
+        fontSize: 11.5,
         fontWeight: FontWeight.w900,
-        letterSpacing: 1.4,
+        letterSpacing: 1.2,
       ),
     ),
     textDirection: TextDirection.ltr,
@@ -41,26 +42,28 @@ class PlatformComponent extends PositionComponent {
     text: const TextSpan(
       text: '?',
       style: TextStyle(
-        color: Colors.white,
-        fontSize: 15,
+        color: _ink,
+        fontSize: 16,
         fontWeight: FontWeight.w900,
       ),
     ),
     textDirection: TextDirection.ltr,
   )..layout();
 
-  // High-contrast crisp 2.5D block colors so every platform pops against sky
-  static const Color _topWhite = Color(0xFFFFFFFF);
-  static const Color _topSoftBlue = Color(0xFFF0F5FC);
-  static const Color _leftLit = Color(0xFFC2D4EC);
-  static const Color _rightShadow = Color(0xFF8EA5C8);
-  static const Color _edgeStroke = Color(0xFF7B93B6);
-
-  static const Color _primaryPink = Color(0xFFFF4D8D);
-  static const Color _mintGreen = Color(0xFF00C2A8);
-  static const Color _warmGold = Color(0xFFFFB84D);
-  static const Color _accentPurple = Color(0xFF6C5CE7);
-  static const Color _shadowInk = Color(0xFF3B4F6B);
+  // Neo-Arcade pixel voxel palette
+  static const Color _ink = Color(0xFF17151F);
+  static const Color _surface = Color(0xFFFFFFFF);
+  static const Color _surfaceAlt = Color(0xFFF5EEDD);
+  static const Color _line = Color(0xFFE6DCC6);
+  static const Color _primary = Color(0xFFFF6B2C);
+  static const Color _sun = Color(0xFFFFD23F);
+  static const Color _sunDark = Color(0xFFE0AC1A);
+  static const Color _sunDeep = Color(0xFFC28E0E);
+  static const Color _lime = Color(0xFFB8F34B);
+  static const Color _limeSoft = Color(0xFFEAFBC4);
+  static const Color _limeMid = Color(0xFF93D62B);
+  static const Color _limeDeep = Color(0xFF6BA618);
+  static const Color _sky = Color(0xFF5CC8FF);
 
   PlatformComponent({
     required this.index,
@@ -103,7 +106,7 @@ class PlatformComponent extends PositionComponent {
 
   double get _entryOffsetY {
     if (_entryElapsed < entryDelay) return 56.0;
-    final double rawT = ((_entryElapsed - entryDelay) / 0.45).clamp(0.0, 1.0);
+    final double rawT = ((_entryElapsed - entryDelay) / 0.42).clamp(0.0, 1.0);
     if (rawT >= 1.0) return 0.0;
     const double c1 = 1.70158;
     const double c3 = c1 + 1.0;
@@ -114,7 +117,7 @@ class PlatformComponent extends PositionComponent {
 
   double get _entryOpacity {
     if (_entryElapsed < entryDelay) return 0.0;
-    return ((_entryElapsed - entryDelay) / 0.24).clamp(0.0, 1.0);
+    return ((_entryElapsed - entryDelay) / 0.22).clamp(0.0, 1.0);
   }
 
   @override
@@ -125,7 +128,7 @@ class PlatformComponent extends PositionComponent {
     if (_entryElapsed < entryDelay + 0.5) {
       _entryElapsed += safeDt;
     }
-    if (isTarget || isFinish) _glowPhase += safeDt * 3.0;
+    if (isTarget || isFinish) _glowPhase += safeDt * 3.4;
 
     if (_bounceOffset.abs() > 0.05 || _bounceVelocity.abs() > 0.05) {
       final double force = -195.0 * _bounceOffset - 15.0 * _bounceVelocity;
@@ -136,7 +139,9 @@ class PlatformComponent extends PositionComponent {
       _bounceVelocity = 0.0;
     }
 
-    final double hoverZ = math.sin(_floatTime * 1.85 + _floatPhaseOffset) * 2.5;
+    // Subtle quantized pixel hover bob
+    final double hoverZ =
+        (math.sin(_floatTime * 1.9 + _floatPhaseOffset) * 2.0).roundToDouble();
     position = IsometricMath.worldToScreen(wx, wy, hoverZ - _bounceOffset) +
         Vector2(0, _entryOffsetY);
   }
@@ -148,355 +153,370 @@ class PlatformComponent extends PositionComponent {
 
     final double dx = 2.0 * halfSize * IsometricMath.cos30;
     final double dy = halfSize;
+    final double h = blockHeight;
+
     final Offset top = Offset(0, -dy);
     final Offset right = Offset(dx, 0);
     final Offset bottom = Offset(0, dy);
     final Offset left = Offset(-dx, 0);
 
-    // 1. Crisp elliptical drop shadow beneath floating block
-    final double hoverNorm =
-        0.5 + 0.5 * math.sin(_floatTime * 1.85 + _floatPhaseOffset);
-    final double shadowScale = 1.0 - hoverNorm * 0.06;
-    final Rect shadowRect = Rect.fromCenter(
-      center: Offset(0, blockHeight + 18),
-      width: dx * 2.04 * shadowScale,
-      height: dy * 1.94 * shadowScale,
-    );
-    canvas.drawOval(
-      shadowRect,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            _shadowInk.withValues(alpha: 0.30 * opacity),
-            _shadowInk.withValues(alpha: 0.11 * opacity),
-            _shadowInk.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(shadowRect),
-    );
-
-    // 2. Seam-aligned rounded 2.5D isometric geometry
-    final double edgeLen = math.sqrt(dx * dx + dy * dy);
-    final double r = math.min(9.0, edgeLen * 0.16);
-    final double ux = dx / edgeLen;
-    final double uy = dy / edgeLen;
-
-    final Offset topL = Offset(-r * ux, -dy + r * uy);
-    final Offset topR = Offset(r * ux, -dy + r * uy);
-    final Offset rightT = Offset(dx - r * ux, -r * uy);
-    final Offset rightB = Offset(dx - r * ux, r * uy);
-    final Offset botR = Offset(r * ux, dy - r * uy);
-    final Offset botL = Offset(-r * ux, dy - r * uy);
-    final Offset leftB = Offset(-dx + r * ux, r * uy);
-    final Offset leftT = Offset(-dx + r * ux, -r * uy);
-
-    final Offset leftMid = Offset(-dx + 0.5 * r * ux, 0);
-    final Offset leftBotCtrl =
-        Offset((left.dx + leftB.dx) * 0.5, (left.dy + leftB.dy) * 0.5);
-
-    final Offset botMid = Offset(0, dy - 0.5 * r * uy);
-    final Offset botLeftCtrl =
-        Offset((botL.dx + bottom.dx) * 0.5, (botL.dy + bottom.dy) * 0.5);
-    final Offset botRightCtrl =
-        Offset((bottom.dx + botR.dx) * 0.5, (bottom.dy + botR.dy) * 0.5);
-
-    final Offset rightMid = Offset(dx - 0.5 * r * ux, 0);
-    final Offset rightBotCtrl =
-        Offset((rightB.dx + right.dx) * 0.5, (rightB.dy + right.dy) * 0.5);
-
-    final double h = blockHeight;
-
-    late final Color topStart;
-    late final Color topEnd;
-    late final Color leftFaceColor;
-    late final Color rightFaceColor;
-    late final Color outlineColor;
-
-    if (index == 0) {
-      topStart = _topWhite;
-      topEnd = const Color(0xFFE0FBF5);
-      leftFaceColor = const Color(0xFF9BE6D8);
-      rightFaceColor = const Color(0xFF6BC9B9);
-      outlineColor = const Color(0xFF2D9C8B);
-    } else if (isFinish) {
-      topStart = const Color(0xFFFFFDF4);
-      topEnd = const Color(0xFFFFECC0);
-      leftFaceColor = const Color(0xFFFFCF70);
-      rightFaceColor = const Color(0xFFE0A33A);
-      outlineColor = const Color(0xFFC58520);
-    } else if (isCompleted) {
-      topStart = const Color(0xFFFFF4F8);
-      topEnd = const Color(0xFFFFDAE7);
-      leftFaceColor = const Color(0xFFFFA3C4);
-      rightFaceColor = const Color(0xFFE37099);
-      outlineColor = const Color(0xFFCF5683);
-    } else {
-      topStart = _topWhite;
-      topEnd = _topSoftBlue;
-      leftFaceColor = _leftLit;
-      rightFaceColor = _rightShadow;
-      outlineColor = _edgeStroke;
-    }
-
-    // Left lit face
-    final Path leftFace = Path()
-      ..moveTo(leftMid.dx, leftMid.dy)
-      ..quadraticBezierTo(leftBotCtrl.dx, leftBotCtrl.dy, leftB.dx, leftB.dy)
-      ..lineTo(botL.dx, botL.dy)
-      ..quadraticBezierTo(botLeftCtrl.dx, botLeftCtrl.dy, botMid.dx, botMid.dy)
-      ..lineTo(botMid.dx, botMid.dy + h)
-      ..quadraticBezierTo(
-          botLeftCtrl.dx, botLeftCtrl.dy + h, botL.dx, botL.dy + h)
-      ..lineTo(leftB.dx, leftB.dy + h)
-      ..quadraticBezierTo(
-          leftBotCtrl.dx, leftBotCtrl.dy + h, leftMid.dx, leftMid.dy + h)
+    // 1. Crisp flat isometric drop shadow (zero muddy blur)
+    final Path shadowDiamond = Path()
+      ..moveTo(0, -dy + h + 12)
+      ..lineTo(dx * 0.96, h + 12)
+      ..lineTo(0, dy + h + 12)
+      ..lineTo(-dx * 0.96, h + 12)
       ..close();
     canvas.drawPath(
-      leftFace,
-      Paint()..color = leftFaceColor.withValues(alpha: opacity),
+      shadowDiamond,
+      Paint()..color = _ink.withValues(alpha: 0.14 * opacity),
     );
 
-    // Right shadow face
-    final Path rightFace = Path()
-      ..moveTo(botMid.dx, botMid.dy)
-      ..quadraticBezierTo(botRightCtrl.dx, botRightCtrl.dy, botR.dx, botR.dy)
-      ..lineTo(rightB.dx, rightB.dy)
-      ..quadraticBezierTo(
-          rightBotCtrl.dx, rightBotCtrl.dy, rightMid.dx, rightMid.dy)
-      ..lineTo(rightMid.dx, rightMid.dy + h)
-      ..quadraticBezierTo(
-          rightBotCtrl.dx, rightBotCtrl.dy + h, rightB.dx, rightB.dy + h)
-      ..lineTo(botR.dx, botR.dy + h)
-      ..quadraticBezierTo(
-          botRightCtrl.dx, botRightCtrl.dy + h, botMid.dx, botMid.dy + h)
+    // 2. Choose crisp flat Neo-Arcade block palette
+    late final Color topColor;
+    late final Color leftColor;
+    late final Color rightColor;
+    late final Color bevelColor;
+
+    if (index == 0) {
+      topColor = _lime;
+      leftColor = _limeMid;
+      rightColor = _limeDeep;
+      bevelColor = _limeSoft;
+    } else if (isFinish) {
+      topColor = _sun;
+      leftColor = _sunDark;
+      rightColor = _sunDeep;
+      bevelColor = const Color(0xFFFFF1BF);
+    } else if (isCompleted) {
+      topColor = _limeSoft;
+      leftColor = _lime;
+      rightColor = _limeMid;
+      bevelColor = _surface;
+    } else if (isTarget) {
+      topColor = _surface;
+      leftColor = const Color(0xFFFFD9C6);
+      rightColor = const Color(0xFFFFB28E);
+      bevelColor = const Color(0xFFFFF1BF);
+    } else {
+      topColor = _surface;
+      leftColor = _surfaceAlt;
+      rightColor = _line;
+      bevelColor = _surface;
+    }
+
+    // 3. Sharp isometric voxel faces
+    final Path leftFace = Path()
+      ..moveTo(left.dx, left.dy)
+      ..lineTo(bottom.dx, bottom.dy)
+      ..lineTo(bottom.dx, bottom.dy + h)
+      ..lineTo(left.dx, left.dy + h)
       ..close();
+
+    final Path rightFace = Path()
+      ..moveTo(bottom.dx, bottom.dy)
+      ..lineTo(right.dx, right.dy)
+      ..lineTo(right.dx, right.dy + h)
+      ..lineTo(bottom.dx, bottom.dy + h)
+      ..close();
+
+    final Path topFace = Path()
+      ..moveTo(top.dx, top.dy)
+      ..lineTo(right.dx, right.dy)
+      ..lineTo(bottom.dx, bottom.dy)
+      ..lineTo(left.dx, left.dy)
+      ..close();
+
+    canvas.drawPath(leftFace, Paint()..color = leftColor.withValues(alpha: opacity));
     canvas.drawPath(
       rightFace,
-      Paint()..color = rightFaceColor.withValues(alpha: opacity),
+      Paint()..color = rightColor.withValues(alpha: opacity),
     );
+    canvas.drawPath(topFace, Paint()..color = topColor.withValues(alpha: opacity));
 
-    // Center ridge highlight between left & right faces
-    canvas.drawLine(
-      botMid,
-      Offset(botMid.dx, botMid.dy + h),
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.45 * opacity)
-        ..strokeWidth = 1.2,
-    );
-
-    // 3. Rounded top diamond face + crisp silhouette border (keeps far platforms sharp)
-    final Path topFace = Path()
-      ..moveTo(topL.dx, topL.dy)
-      ..quadraticBezierTo(top.dx, top.dy, topR.dx, topR.dy)
-      ..lineTo(rightT.dx, rightT.dy)
-      ..quadraticBezierTo(right.dx, right.dy, rightB.dx, rightB.dy)
-      ..lineTo(botR.dx, botR.dy)
-      ..quadraticBezierTo(bottom.dx, bottom.dy, botL.dx, botL.dy)
-      ..lineTo(leftB.dx, leftB.dy)
-      ..quadraticBezierTo(left.dx, left.dy, leftT.dx, leftT.dy)
+    // Pixel brick/voxel lip strip along upper side edges for tactile 8-bit depth
+    final double lipH = 10.0;
+    final Path leftLip = Path()
+      ..moveTo(left.dx, left.dy)
+      ..lineTo(bottom.dx, bottom.dy)
+      ..lineTo(bottom.dx, bottom.dy + lipH)
+      ..lineTo(left.dx, left.dy + lipH)
       ..close();
-
-    final Rect topBounds = Rect.fromLTRB(-dx, -dy, dx, dy);
+    final Path rightLip = Path()
+      ..moveTo(bottom.dx, bottom.dy)
+      ..lineTo(right.dx, right.dy)
+      ..lineTo(right.dx, right.dy + lipH)
+      ..lineTo(bottom.dx, bottom.dy + lipH)
+      ..close();
     canvas.drawPath(
-      topFace,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            topStart.withValues(alpha: opacity),
-            topEnd.withValues(alpha: opacity),
-          ],
-        ).createShader(topBounds),
+      leftLip,
+      Paint()..color = _surface.withValues(alpha: 0.24 * opacity),
+    );
+    canvas.drawPath(
+      rightLip,
+      Paint()..color = _ink.withValues(alpha: 0.08 * opacity),
     );
 
-    // Subtle geometric dot-grid texture
-    canvas.save();
-    canvas.clipPath(topFace);
-    final Paint dotPaint = Paint()
-      ..color = const Color(0xFF64748B).withValues(alpha: 0.16 * opacity);
-    for (int gx = -2; gx <= 2; gx++) {
-      for (int gy = -2; gy <= 2; gy++) {
-        if (gx == 0 && gy == 0) continue;
-        final double px = (gx - gy) * halfSize * 0.27;
-        final double py = (gx + gy) * halfSize * 0.155;
-        canvas.drawCircle(Offset(px, py), 1.35, dotPaint);
-      }
-    }
-    canvas.restore();
+    // Subtle pixel brick notches on side faces
+    final Paint brickLine = Paint()
+      ..color = _ink.withValues(alpha: 0.16 * opacity)
+      ..strokeWidth = 1.6;
+    final double midY = h * 0.54;
+    canvas.drawLine(
+      Offset(left.dx, left.dy + midY),
+      Offset(bottom.dx, bottom.dy + midY),
+      brickLine,
+    );
+    canvas.drawLine(
+      Offset(bottom.dx, bottom.dy + midY),
+      Offset(right.dx, right.dy + midY),
+      brickLine,
+    );
+    // Vertical brick joints
+    canvas.drawLine(
+      Offset(left.dx * 0.5, bottom.dy * 0.5 + lipH),
+      Offset(left.dx * 0.5, bottom.dy * 0.5 + midY),
+      brickLine,
+    );
+    canvas.drawLine(
+      Offset(right.dx * 0.5, bottom.dy * 0.5 + midY),
+      Offset(right.dx * 0.5, bottom.dy * 0.5 + h),
+      brickLine,
+    );
 
-    // Clean outline around top face so every platform separates cleanly from sky/clouds
+    // 4. Inner pixel bevel frame on top face
+    final double inset = 0.84;
+    final Path innerBevel = Path()
+      ..moveTo(0, -dy * inset)
+      ..lineTo(dx * inset, 0)
+      ..lineTo(0, dy * inset)
+      ..lineTo(-dx * inset, 0)
+      ..close();
     canvas.drawPath(
-      topFace,
+      innerBevel,
       Paint()
-        ..color = outlineColor.withValues(alpha: 0.42 * opacity)
+        ..color = bevelColor.withValues(alpha: 0.55 * opacity)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.35,
+        ..strokeWidth = 2.0,
     );
 
-    // 4. Target checkpoint light beam (compact height so it never clips HUD) + pulse rim
-    if (isTarget) {
-      final double pulse = 0.5 + 0.5 * math.sin(_glowPhase);
-      final Color beamColor = isFinish ? _warmGold : _primaryPink;
+    // 5. Crisp Neo-Arcade 2.2px ink outlines on every voxel edge
+    final Paint outline = Paint()
+      ..color = _ink.withValues(alpha: opacity)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawPath(leftFace, outline);
+    canvas.drawPath(rightFace, outline);
+    canvas.drawPath(topFace, outline);
 
-      final Rect beamRect = Rect.fromLTRB(-dx * 0.52, -84, dx * 0.52, 4);
-      final Path beamPath = Path()
-        ..moveTo(-dx * 0.40, 0)
-        ..lineTo(-dx * 0.24, -84)
-        ..lineTo(dx * 0.24, -84)
-        ..lineTo(dx * 0.40, 0)
-        ..close();
-      canvas.drawPath(
-        beamPath,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [
-              beamColor.withValues(alpha: (0.20 + 0.08 * pulse) * opacity),
-              beamColor.withValues(alpha: (0.06 + 0.03 * pulse) * opacity),
-              beamColor.withValues(alpha: 0.0),
-            ],
-            stops: const [0.0, 0.52, 1.0],
-          ).createShader(beamRect),
-      );
-
-      canvas.drawPath(
-        topFace,
-        Paint()
-          ..color = beamColor.withValues(alpha: (0.55 + 0.30 * pulse) * opacity)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.8,
-      );
-    }
-
-    // 5. Platform-specific surface emblems
+    // 6. Platform-specific pixel surface details
     if (index == 0) {
-      canvas.drawPath(
-        topFace,
-        Paint()
-          ..color = _mintGreen.withValues(alpha: 0.70 * opacity)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2,
-      );
-      _drawMiniFlag(canvas, Offset(-dx * 0.44, -dy * 0.08), opacity);
-
-      // Larger, high-contrast START badge
-      final Offset labelPos = Offset(0, dy * 0.34);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: labelPos,
-            width: _startLabelPainter.width + 14,
-            height: _startLabelPainter.height + 6,
-          ),
-          const Radius.circular(8),
-        ),
-        Paint()..color = const Color(0xFFCCFBF1).withValues(alpha: 0.85 * opacity),
-      );
-      _startLabelPainter.paint(
-        canvas,
-        Offset(
-          labelPos.dx - _startLabelPainter.width / 2,
-          labelPos.dy - _startLabelPainter.height / 2,
-        ),
-      );
+      _drawPixelFlag(canvas, Offset(-dx * 0.42, -dy * 0.08), _primary, opacity);
+      _drawStartBadge(canvas, Offset(0, dy * 0.40), opacity);
     } else if (isFinish) {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: 48, height: 25),
+      _drawFinishCheckers(canvas, dx, dy, opacity);
+      _drawPixelFlag(canvas, Offset(dx * 0.40, -dy * 0.14), _primary, opacity);
+    } else if (isTarget) {
+      final double pulse = 0.5 + 0.5 * math.sin(_glowPhase);
+      // Pulsing Neo-Arcade orange pixel rim
+      canvas.drawPath(
+        innerBevel,
         Paint()
-          ..color = _warmGold.withValues(alpha: (isTarget ? 0.98 : 0.78) * opacity)
+          ..color = _primary.withValues(alpha: (0.65 + 0.35 * pulse) * opacity)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3.0,
       );
-      _drawStar(canvas, Offset.zero, 10.5, _warmGold.withValues(alpha: opacity));
-    } else if (isTarget) {
-      final double pulse = 0.5 + 0.5 * math.sin(_glowPhase);
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset.zero,
-          width: 30 + pulse * 6,
-          height: 16 + pulse * 3,
-        ),
-        Paint()..color = _primaryPink.withValues(alpha: (0.18 + 0.08 * pulse) * opacity),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: 13, height: 7),
-        Paint()..color = _primaryPink.withValues(alpha: 0.92 * opacity),
-      );
-      // High-contrast solid pink floating '?' checkpoint badge
-      final Offset badgeCenter = Offset(0, -28 - pulse * 4.0);
-      canvas.drawCircle(
-        badgeCenter.translate(0, 2),
-        12.5,
-        Paint()..color = const Color(0xFF1F2540).withValues(alpha: 0.16 * opacity),
-      );
-      canvas.drawCircle(
-        badgeCenter,
-        12.5,
-        Paint()..color = _primaryPink.withValues(alpha: opacity),
-      );
-      canvas.drawCircle(
-        badgeCenter,
-        12.5,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.95 * opacity)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0,
-      );
-      _quizIconPainter.paint(
+
+      // Isometric pixel bullseye target center (hints perfect landing zone)
+      _drawPixelDiamond(
         canvas,
-        Offset(
-          badgeCenter.dx - _quizIconPainter.width / 2,
-          badgeCenter.dy - _quizIconPainter.height / 2,
-        ),
+        Offset.zero,
+        16 + (pulse > 0.5 ? 2 : 0),
+        9 + (pulse > 0.5 ? 1 : 0),
+        fill: const Color(0xFFFFE3D3).withValues(alpha: opacity),
+        stroke: _primary.withValues(alpha: opacity),
       );
+      _drawPixelDiamond(
+        canvas,
+        Offset.zero,
+        6,
+        3.5,
+        fill: _primary.withValues(alpha: opacity),
+      );
+
+      // Floating chunky pixel '?' arcade block (quantized 2px bob)
+      final double bobY = -36.0 - (pulse * 5.0).roundToDouble();
+      _drawPixelQuestionBlock(canvas, Offset(0, bobY), opacity);
     } else if (isCompleted) {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: 14, height: 7.5),
-        Paint()..color = _primaryPink.withValues(alpha: 0.55 * opacity),
+      _drawPixelDiamond(
+        canvas,
+        Offset.zero,
+        9,
+        5,
+        fill: _limeDeep.withValues(alpha: 0.7 * opacity),
+        stroke: _ink.withValues(alpha: 0.55 * opacity),
       );
     } else {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: 12, height: 6.5),
-        Paint()..color = _accentPurple.withValues(alpha: 0.45 * opacity),
+      // Upcoming tile subtle center pixel stud
+      _drawPixelDiamond(
+        canvas,
+        Offset.zero,
+        8,
+        4.5,
+        fill: _sky.withValues(alpha: 0.55 * opacity),
+        stroke: _ink.withValues(alpha: 0.45 * opacity),
       );
     }
   }
 
-  void _drawMiniFlag(Canvas canvas, Offset base, double alpha) {
-    final Paint pole = Paint()
-      ..color = const Color(0xFF1F2540).withValues(alpha: 0.78 * alpha)
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(base, Offset(base.dx, base.dy - 24), pole);
-
-    final Path pennant = Path()
-      ..moveTo(base.dx, base.dy - 24)
-      ..lineTo(base.dx + 16, base.dy - 18.5)
-      ..lineTo(base.dx, base.dy - 13)
+  void _drawPixelDiamond(
+    Canvas canvas,
+    Offset center,
+    double rx,
+    double ry, {
+    Color? fill,
+    Color? stroke,
+  }) {
+    final Path p = Path()
+      ..moveTo(center.dx, center.dy - ry)
+      ..lineTo(center.dx + rx, center.dy)
+      ..lineTo(center.dx, center.dy + ry)
+      ..lineTo(center.dx - rx, center.dy)
       ..close();
-    canvas.drawPath(
-      pennant,
-      Paint()..color = _mintGreen.withValues(alpha: 0.98 * alpha),
+    if (fill != null) canvas.drawPath(p, Paint()..color = fill);
+    if (stroke != null) {
+      canvas.drawPath(
+        p,
+        Paint()
+          ..color = stroke
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    }
+  }
+
+  void _drawStartBadge(Canvas canvas, Offset center, double opacity) {
+    final double w = _startLabelPainter.width + 14;
+    final double h = _startLabelPainter.height + 6;
+    final Rect box = Rect.fromCenter(center: center, width: w, height: h);
+    // Hard shadow
+    canvas.drawRect(
+      box.shift(const Offset(2, 2)),
+      Paint()..color = _ink.withValues(alpha: opacity),
+    );
+    canvas.drawRect(box, Paint()..color = _surface.withValues(alpha: opacity));
+    canvas.drawRect(
+      box,
+      Paint()
+        ..color = _ink.withValues(alpha: opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+    _startLabelPainter.paint(
+      canvas,
+      Offset(
+        center.dx - _startLabelPainter.width / 2,
+        center.dy - _startLabelPainter.height / 2,
+      ),
     );
   }
 
-  void _drawStar(Canvas canvas, Offset c, double radius, Color color) {
-    final Path path = Path();
-    const int points = 5;
-    for (int i = 0; i < points * 2; i++) {
-      final double r = i.isEven ? radius : radius * 0.46;
-      final double angle = -math.pi / 2 + i * math.pi / points;
-      final double x = c.dx + math.cos(angle) * r;
-      final double y = c.dy + math.sin(angle) * r * 0.62;
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
+  void _drawPixelQuestionBlock(Canvas canvas, Offset center, double opacity) {
+    const double sz = 24.0;
+    final Rect box = Rect.fromCenter(center: center, width: sz, height: sz);
+
+    // Crisp hard shadow
+    canvas.drawRect(
+      box.shift(const Offset(3, 3)),
+      Paint()..color = _ink.withValues(alpha: opacity),
+    );
+    // Sun yellow arcade block
+    canvas.drawRect(box, Paint()..color = _sun.withValues(alpha: opacity));
+    // Top-left pixel highlight
+    canvas.drawRect(
+      Rect.fromLTWH(box.left + 2, box.top + 2, sz - 6, 3),
+      Paint()..color = const Color(0xFFFFF1BF).withValues(alpha: opacity),
+    );
+    // 4 corner pixel rivets
+    final Paint rivet = Paint()..color = _ink.withValues(alpha: 0.45 * opacity);
+    canvas.drawRect(Rect.fromLTWH(box.left + 3, box.top + 3, 2, 2), rivet);
+    canvas.drawRect(Rect.fromLTWH(box.right - 5, box.top + 3, 2, 2), rivet);
+    canvas.drawRect(Rect.fromLTWH(box.left + 3, box.bottom - 5, 2, 2), rivet);
+    canvas.drawRect(Rect.fromLTWH(box.right - 5, box.bottom - 5, 2, 2), rivet);
+
+    canvas.drawRect(
+      box,
+      Paint()
+        ..color = _ink.withValues(alpha: opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
+    );
+
+    _quizIconPainter.paint(
+      canvas,
+      Offset(
+        center.dx - _quizIconPainter.width / 2,
+        center.dy - _quizIconPainter.height / 2,
+      ),
+    );
+  }
+
+  void _drawPixelFlag(
+    Canvas canvas,
+    Offset base,
+    Color pennantColor,
+    double alpha,
+  ) {
+    // Pole
+    canvas.drawRect(
+      Rect.fromLTWH(base.dx - 1.5, base.dy - 26, 3, 26),
+      Paint()..color = _ink.withValues(alpha: alpha),
+    );
+    // Pixel pennant (two stepped rects)
+    final Rect flagMain = Rect.fromLTWH(base.dx + 1.5, base.dy - 25, 14, 10);
+    canvas.drawRect(flagMain, Paint()..color = pennantColor.withValues(alpha: alpha));
+    canvas.drawRect(
+      flagMain,
+      Paint()
+        ..color = _ink.withValues(alpha: alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    // Gold pixel finial
+    canvas.drawRect(
+      Rect.fromLTWH(base.dx - 2.5, base.dy - 29, 5, 4),
+      Paint()..color = _sun.withValues(alpha: alpha),
+    );
+  }
+
+  void _drawFinishCheckers(Canvas canvas, double dx, double dy, double alpha) {
+    // Isometric 2x4 checkered pixel strip across the finish platform
+    const int cols = 4;
+    const int rows = 2;
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        final double u0 = -0.5 + c * (1.0 / cols);
+        final double u1 = u0 + (1.0 / cols);
+        final double v0 = -0.25 + r * (0.5 / rows);
+        final double v1 = v0 + (0.5 / rows);
+
+        Offset iso(double u, double v) =>
+            Offset((u - v) * dx * 0.6, (u + v) * dy * 0.6);
+
+        final Path cell = Path()
+          ..moveTo(iso(u0, v0).dx, iso(u0, v0).dy)
+          ..lineTo(iso(u1, v0).dx, iso(u1, v0).dy)
+          ..lineTo(iso(u1, v1).dx, iso(u1, v1).dy)
+          ..lineTo(iso(u0, v1).dx, iso(u0, v1).dy)
+          ..close();
+
+        final bool dark = (r + c).isEven;
+        canvas.drawPath(
+          cell,
+          Paint()..color = (dark ? _ink : _surface).withValues(alpha: alpha),
+        );
       }
     }
-    path.close();
-    canvas.drawPath(path, Paint()..color = color);
   }
 }

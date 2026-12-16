@@ -12,6 +12,8 @@ class _TrailDot {
   _TrailDot(this.screenPos) : age = 0.0;
 }
 
+/// Crisp Pixel Neo-Arcade Jumper character matching the app's
+/// primary orange (#FF6B2C), sun (#FFD23F), and deep ink (#17151F) palette.
 class PlayerComponent extends PositionComponent {
   double wx = 0.0;
   double wy = 0.0;
@@ -24,7 +26,8 @@ class PlayerComponent extends PositionComponent {
   double opacity = 1.0;
   bool showGroundShadow = true;
 
-  static const double _baseScale = 1.42;
+  static const double _baseScale = 1.18;
+  static const double _px = 3.0; // 1 logical pixel = 3 world units
   static const int airbornePriority = 75000;
   static const double _reboundDuration = 0.28;
   static const double _celebrateDuration = 0.65;
@@ -39,11 +42,16 @@ class PlayerComponent extends PositionComponent {
 
   final List<_TrailDot> _trail = [];
 
-  static const Color _primaryPink = Color(0xFFFF4D8D);
-  static const Color _pinkLight = Color(0xFFFF9EC4);
-  static const Color _pinkDeep = Color(0xFFE11D68);
-  static const Color _inkColor = Color(0xFF1F2540);
-  static const Color _shadowInk = Color(0xFF475569);
+  // Neo-Arcade Pixel Palette
+  static const Color _ink = Color(0xFF17151F);
+  static const Color _primary = Color(0xFFFF6B2C);
+  static const Color _primaryLight = Color(0xFFFF9666);
+  static const Color _primaryDark = Color(0xFFD94B12);
+  static const Color _sun = Color(0xFFFFD23F);
+  static const Color _cream = Color(0xFFFFF9EC);
+  static const Color _surface = Color(0xFFFFFFFF);
+  static const Color _blush = Color(0xFFFF5A47);
+  static const Color _sky = Color(0xFF5CC8FF);
 
   PlayerComponent() : super(priority: airbornePriority);
 
@@ -61,8 +69,8 @@ class PlayerComponent extends PositionComponent {
     _celebrateElapsed = -1.0;
     _mood = _MascotMood.charging;
     _chargeRatio = charge01.clamp(0.0, 1.0);
-    squashY = 1.0 - _chargeRatio * 0.40;
-    squashX = 1.0 + _chargeRatio * 0.28;
+    squashY = 1.0 - _chargeRatio * 0.38;
+    squashX = 1.0 + _chargeRatio * 0.26;
     airScale = 1.0;
   }
 
@@ -85,21 +93,19 @@ class PlayerComponent extends PositionComponent {
     wy = startWy + (targetWy - startWy) * c;
     wz = IsometricMath.parabolaZ(c, peakHeight);
 
-    // Classic squash-and-stretch: stretch on takeoff & descent, rounded at apex
     final double stretchTakeoff = (1.0 - c * 2.2).clamp(0.0, 1.0);
     final double stretchFall = ((c - 0.65) / 0.35).clamp(0.0, 1.0) * 0.45;
     final double stretch = math.max(stretchTakeoff, stretchFall);
-    squashY = 1.0 + stretch * 0.25;
+    squashY = 1.0 + stretch * 0.24;
     squashX = 1.0 - stretch * 0.14;
     airScale = 1.0 + math.sin(c * math.pi) * 0.10;
     airRotation = spinSign * math.pi * 2.0 * c;
     syncTransform();
 
-    // Sample smooth motion trail in screen space
     final Vector2 centerPos = position + Vector2(0, -24 * _baseScale);
-    if (_trail.isEmpty || _trail.last.screenPos.distanceTo(centerPos) >= 12.0) {
+    if (_trail.isEmpty || _trail.last.screenPos.distanceTo(centerPos) >= 13.0) {
       _trail.add(_TrailDot(centerPos));
-      if (_trail.length > 8) _trail.removeAt(0);
+      if (_trail.length > 7) _trail.removeAt(0);
     }
   }
 
@@ -113,7 +119,6 @@ class PlayerComponent extends PositionComponent {
     showGroundShadow = true;
   }
 
-  /// Optional celebration animation (can be called on correct quiz answer)
   void triggerCelebrate() {
     _celebrateElapsed = 0.0;
     _reboundElapsed = -1.0;
@@ -189,7 +194,6 @@ class PlayerComponent extends PositionComponent {
     final double safeDt = dt.clamp(0.0, 0.05);
     _idleTime += safeDt;
 
-    // Fade out jump trail dots
     for (int i = _trail.length - 1; i >= 0; i--) {
       _trail[i].age += safeDt;
       if (_trail[i].age >= _TrailDot.maxAge) {
@@ -197,7 +201,6 @@ class PlayerComponent extends PositionComponent {
       }
     }
 
-    // Natural eye blink cycle when idle
     if (_mood == _MascotMood.idle) {
       if (_blinkProgress > 0.0) {
         _blinkProgress += safeDt * 7.5;
@@ -213,13 +216,12 @@ class PlayerComponent extends PositionComponent {
       _blinkProgress = 0.0;
     }
 
-    // Landing elastic rebound
     if (_reboundElapsed >= 0.0) {
       _reboundElapsed += safeDt;
       final double t = (_reboundElapsed / _reboundDuration).clamp(0.0, 1.0);
       final double wave = math.sin(t * math.pi * 1.5) * (1.0 - t);
-      squashY = 1.0 - 0.26 * wave;
-      squashX = 1.0 + 0.20 * wave;
+      squashY = 1.0 - 0.24 * wave;
+      squashX = 1.0 + 0.18 * wave;
       if (t >= 1.0) {
         _reboundElapsed = -1.0;
         squashX = 1.0;
@@ -228,7 +230,6 @@ class PlayerComponent extends PositionComponent {
       return;
     }
 
-    // Joyful mini hop on quiz celebration
     if (_celebrateElapsed >= 0.0) {
       _celebrateElapsed += safeDt;
       final double t = (_celebrateElapsed / _celebrateDuration).clamp(0.0, 1.0);
@@ -248,288 +249,210 @@ class PlayerComponent extends PositionComponent {
     }
   }
 
+  /// Helper to draw crisp pixel blocks on our logical pixel grid.
+  /// Origin (0, 0) is bottom-center where the mascot stands on the tile.
+  void _pxRect(
+    Canvas canvas,
+    double gx,
+    double gy,
+    double gw,
+    double gh,
+    Color color,
+    double alpha,
+  ) {
+    canvas.drawRect(
+      Rect.fromLTWH(gx * _px, gy * _px, gw * _px, gh * _px),
+      Paint()..color = color.withValues(alpha: alpha),
+    );
+  }
+
   @override
   void render(Canvas canvas) {
     final double alpha = opacity.clamp(0.0, 1.0);
     if (alpha <= 0.01) return;
 
-    // 1. Pastel motion trail behind mascot (in unrotated world-screen space)
-    for (final dot in _trail) {
+    // 1. Crisp square pixel jump trail behind mascot
+    for (int i = 0; i < _trail.length; i++) {
+      final dot = _trail[i];
       final double life = (1.0 - dot.age / _TrailDot.maxAge).clamp(0.0, 1.0);
+      final double sz = (10.0 * life).clamp(3.0, 10.0);
       final Offset local = Offset(
         dot.screenPos.x - position.x,
         dot.screenPos.y - position.y,
       );
-      canvas.drawCircle(
-        local,
-        10.5 * life,
-        Paint()..color = _pinkLight.withValues(alpha: 0.42 * life * alpha),
-      );
-      canvas.drawCircle(
-        local,
-        5.5 * life,
-        Paint()..color = Colors.white.withValues(alpha: 0.50 * life * alpha),
-      );
-    }
-
-    // 2. Soft daylight contact shadow on platform
-    if (showGroundShadow && wz >= 0) {
-      final double h = (1.0 - (wz / 260.0)).clamp(0.32, 1.0);
-      final Rect shadowRect = Rect.fromCenter(
-        center: Offset(0, wz + 2),
-        width: 36.0 * squashX * h,
-        height: 17.5 * squashX * h,
-      );
-      canvas.drawOval(
-        shadowRect,
+      final Rect r = Rect.fromCenter(center: local, width: sz, height: sz);
+      canvas.drawRect(
+        r,
         Paint()
-          ..shader = RadialGradient(
-            colors: [
-              _shadowInk.withValues(alpha: 0.30 * h * alpha),
-              _shadowInk.withValues(alpha: 0.0),
-            ],
-          ).createShader(shadowRect),
+          ..color = (i.isEven ? _sun : _primary).withValues(alpha: 0.72 * life * alpha),
+      );
+      canvas.drawRect(
+        r,
+        Paint()
+          ..color = _ink.withValues(alpha: 0.55 * life * alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
       );
     }
 
-    // Subtle idle breathing when resting on platform
+    // 2. Stepped flat pixel contact shadow on platform
+    if (showGroundShadow && wz >= 0) {
+      final double h = (1.0 - (wz / 260.0)).clamp(0.35, 1.0);
+      final double sw = 34.0 * squashX * h;
+      final double sh = 14.0 * squashX * h;
+      final Path shadow = Path()
+        ..moveTo(0, wz - sh * 0.5 + 2)
+        ..lineTo(sw * 0.5, wz + 2)
+        ..lineTo(0, wz + sh * 0.5 + 2)
+        ..lineTo(-sw * 0.5, wz + 2)
+        ..close();
+      canvas.drawPath(
+        shadow,
+        Paint()..color = _ink.withValues(alpha: 0.24 * h * alpha),
+      );
+    }
+
     final bool isResting = _mood == _MascotMood.idle && _reboundElapsed < 0;
-    final double breath = isResting ? math.sin(_idleTime * 3.1) * 0.032 : 0.0;
-    final double sx = _baseScale * squashX * airScale * (1.0 - breath * 0.65);
-    final double sy = _baseScale * squashY * airScale * (1.0 + breath);
+    final double idleStep =
+        isResting && math.sin(_idleTime * 3.4) > 0.3 ? -1.5 : 0.0;
+    final double sx = _baseScale * squashX * airScale;
+    final double sy = _baseScale * squashY * airScale;
 
     canvas.save();
     if (airRotation != 0.0) {
-      canvas.translate(0, -24 * _baseScale);
+      canvas.translate(0, -26 * _baseScale);
       canvas.rotate(airRotation);
-      canvas.translate(0, 24 * _baseScale);
+      canvas.translate(0, 26 * _baseScale);
     }
+    canvas.translate(0, idleStep);
     canvas.scale(sx, sy);
 
-    // 3. Cute little sprout / antenna on top of head
-    final double sway = math.sin(_idleTime * 4.0) * 1.6;
-    canvas.drawLine(
-      const Offset(0, -45),
-      Offset(sway, -54),
-      Paint()
-        ..color = _pinkDeep.withValues(alpha: alpha)
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(
-      Offset(sway, -55.5),
-      3.4,
-      Paint()..color = const Color(0xFFFFB84D).withValues(alpha: alpha),
-    );
-
-    // 4. Tiny expressive arms (raised when jumping or celebrating)
     final bool armsUp =
         _mood == _MascotMood.jumping || _mood == _MascotMood.celebrating;
-    final Paint armPaint = Paint()
-      ..color = _primaryPink.withValues(alpha: alpha)
-      ..strokeWidth = 4.2
-      ..strokeCap = StrokeCap.round;
+
+    // 3. Antenna on top of helmet (sways 1 pixel)
+    final double sway = math.sin(_idleTime * 4.0) > 0.35 ? 0.5 : (math.sin(_idleTime * 4.0) < -0.35 ? -0.5 : 0.0);
+    _pxRect(canvas, -0.5 + sway, -18, 1, 2, _ink, alpha);
+    _pxRect(canvas, -1.5 + sway, -20.5, 3, 3, _ink, alpha);
+    _pxRect(canvas, -1.0 + sway, -20.0, 2, 2, _sun, alpha);
+
+    // 4. Pixel Boots (feet)
+    final double footLift = _mood == _MascotMood.jumping ? -1.0 : 0.0;
+    _pxRect(canvas, -4.5, -2.5 + footLift, 3.5, 2.5, _ink, alpha);
+    _pxRect(canvas, 1.0, -2.5 + footLift, 3.5, 2.5, _ink, alpha);
+    _pxRect(canvas, -3.5, -2.0 + footLift, 1.5, 1.0, _sun, alpha);
+    _pxRect(canvas, 2.0, -2.0 + footLift, 1.5, 1.0, _sun, alpha);
+
+    // 5. Pixel Arms (raised when jumping / celebrating)
     if (armsUp) {
-      canvas.drawLine(const Offset(-12, -23), const Offset(-19, -32), armPaint);
-      canvas.drawLine(const Offset(12, -23), const Offset(19, -32), armPaint);
+      // Left raised arm
+      _pxRect(canvas, -8, -11.5, 3, 4, _ink, alpha);
+      _pxRect(canvas, -7, -10.5, 1.5, 2.5, _sun, alpha);
+      // Right raised arm
+      _pxRect(canvas, 5, -11.5, 3, 4, _ink, alpha);
+      _pxRect(canvas, 5.5, -10.5, 1.5, 2.5, _sun, alpha);
     } else {
-      final double armDrop = _mood == _MascotMood.charging ? 2.5 : 0.0;
-      canvas.drawLine(
-        const Offset(-12, -21),
-        Offset(-17, -14 + armDrop),
-        armPaint,
-      );
-      canvas.drawLine(
-        const Offset(12, -21),
-        Offset(17, -14 + armDrop),
-        armPaint,
-      );
+      final double drop = _mood == _MascotMood.charging ? 1.0 : 0.0;
+      _pxRect(canvas, -7.5, -8.0 + drop, 2.5, 4, _ink, alpha);
+      _pxRect(canvas, -6.5, -7.0 + drop, 1.2, 2.2, _sun, alpha);
+      _pxRect(canvas, 5.0, -8.0 + drop, 2.5, 4, _ink, alpha);
+      _pxRect(canvas, 5.3, -7.0 + drop, 1.2, 2.2, _sun, alpha);
     }
 
-    // 5. Plump rounded mascot body (pear / mochi silhouette)
-    final Path body = Path()
-      ..moveTo(-14.5, -5)
-      ..cubicTo(-16.5, -24, -14.5, -46, 0, -46)
-      ..cubicTo(14.5, -46, 16.5, -24, 14.5, -5)
-      ..quadraticBezierTo(0, 3.5, -14.5, -5)
-      ..close();
+    // 6. Chunky Pixel Arcade Body Silhouette (ink outline)
+    _pxRect(canvas, -5, -16.5, 10, 14.5, _ink, alpha);
+    _pxRect(canvas, -6, -15.5, 12, 12.5, _ink, alpha);
 
-    canvas.drawPath(
-      body,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.35, -0.45),
-          radius: 1.05,
-          colors: [
-            _pinkLight.withValues(alpha: alpha),
-            _primaryPink.withValues(alpha: alpha),
-            _pinkDeep.withValues(alpha: alpha),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(const Rect.fromLTWH(-17, -47, 34, 52)),
-    );
+    // Main Primary Orange Fill
+    _pxRect(canvas, -5, -14.5, 10, 11.5, _primary, alpha);
+    _pxRect(canvas, -4, -15.5, 8, 12.5, _primary, alpha);
 
-    // Soft white outline rim for bright-sky contrast
-    canvas.drawPath(
-      body,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.72 * alpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4,
-    );
+    // Top-left pixel highlight + right/bottom pixel shadow
+    _pxRect(canvas, -4, -15.5, 6, 1.2, _primaryLight, alpha);
+    _pxRect(canvas, -5, -14.5, 1.2, 6, _primaryLight, alpha);
+    _pxRect(canvas, 3.8, -14.0, 1.2, 10.5, _primaryDark, alpha);
+    _pxRect(canvas, -4, -4.0, 9, 1.2, _primaryDark, alpha);
 
-    // Cream belly highlight patch
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(0, -10), width: 15, height: 11),
-      Paint()..color = const Color(0xFFFFF0F5).withValues(alpha: 0.58 * alpha),
-    );
+    // Sun-yellow belt / scarf stripe across lower torso
+    _pxRect(canvas, -5, -6.2, 10, 2.0, _ink, alpha);
+    _pxRect(canvas, -4.5, -5.8, 9, 1.2, _sun, alpha);
 
-    // Glossy top-left specular shine
-    canvas.save();
-    canvas.translate(-6.5, -36.5);
-    canvas.rotate(-0.45);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 7.5, height: 3.6),
-      Paint()..color = Colors.white.withValues(alpha: 0.65 * alpha),
-    );
-    canvas.restore();
+    // 7. Cream Pixel Face Visor Screen
+    _pxRect(canvas, -4.2, -13.2, 8.4, 6.2, _ink, alpha);
+    _pxRect(canvas, -3.6, -12.6, 7.2, 5.0, _cream, alpha);
+    _pxRect(canvas, -3.6, -12.6, 7.2, 1.0, _surface, alpha);
 
-    // 6. Cute face (eyes + rosy cheeks + mouth by mood)
-    _drawFace(canvas, alpha);
+    // 8. Expressive Pixel Face
+    _drawPixelFace(canvas, alpha);
 
     canvas.restore();
   }
 
-  void _drawFace(Canvas canvas, double alpha) {
-    final Paint eyePaint = Paint()
-      ..color = _inkColor.withValues(alpha: alpha)
-      ..style = PaintingStyle.fill;
-    final Paint strokePaint = Paint()
-      ..color = _inkColor.withValues(alpha: alpha)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.9
-      ..strokeCap = StrokeCap.round;
-
-    // Rosy cheeks
-    final Paint blush = Paint()
-      ..color = const Color(0xFFFFB3C6).withValues(alpha: 0.85 * alpha);
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(-8.5, -24.5), width: 5.2, height: 3.0),
-      blush,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(8.5, -24.5), width: 5.2, height: 3.0),
-      blush,
-    );
+  void _drawPixelFace(Canvas canvas, double alpha) {
+    // Pixel rosy cheeks
+    _pxRect(canvas, -3.2, -9.0, 1.1, 0.9, _blush, alpha * 0.8);
+    _pxRect(canvas, 2.1, -9.0, 1.1, 0.9, _blush, alpha * 0.8);
 
     if (_mood == _MascotMood.celebrating) {
-      // Happy ^ ^ eyes
-      _drawHappyArcEye(canvas, const Offset(-5.2, -28.5), strokePaint);
-      _drawHappyArcEye(canvas, const Offset(5.2, -28.5), strokePaint);
-      // Big joyful smile
-      final Path smile = Path()
-        ..moveTo(-3.2, -24.2)
-        ..quadraticBezierTo(0, -20.5, 3.2, -24.2);
-      canvas.drawPath(smile, strokePaint);
+      // Happy ^ ^ pixel eyes
+      _pxRect(canvas, -2.5, -11.2, 1.4, 0.7, _ink, alpha);
+      _pxRect(canvas, -3.0, -10.5, 0.7, 0.7, _ink, alpha);
+      _pxRect(canvas, -1.3, -10.5, 0.7, 0.7, _ink, alpha);
+
+      _pxRect(canvas, 1.1, -11.2, 1.4, 0.7, _ink, alpha);
+      _pxRect(canvas, 0.6, -10.5, 0.7, 0.7, _ink, alpha);
+      _pxRect(canvas, 2.3, -10.5, 0.7, 0.7, _ink, alpha);
+
+      // Big pixel smile
+      _pxRect(canvas, -1.2, -8.5, 2.4, 0.8, _ink, alpha);
+      _pxRect(canvas, -1.7, -9.1, 0.7, 0.7, _ink, alpha);
+      _pxRect(canvas, 1.0, -9.1, 0.7, 0.7, _ink, alpha);
       return;
     }
 
     if (_mood == _MascotMood.falling) {
-      // Wide shocked eyes + 'O' mouth
-      canvas.drawCircle(
-        const Offset(-5.2, -29.0),
-        3.2,
-        Paint()..color = Colors.white.withValues(alpha: alpha),
-      );
-      canvas.drawCircle(
-        const Offset(5.2, -29.0),
-        3.2,
-        Paint()..color = Colors.white.withValues(alpha: alpha),
-      );
-      canvas.drawCircle(const Offset(-5.2, -29.0), 1.4, eyePaint);
-      canvas.drawCircle(const Offset(5.2, -29.0), 1.4, eyePaint);
-      canvas.drawOval(
-        Rect.fromCenter(center: const Offset(0, -23.0), width: 4.5, height: 5.5),
-        eyePaint,
-      );
+      // Shocked pixel eyes + O mouth
+      _pxRect(canvas, -2.6, -11.6, 1.6, 1.8, _ink, alpha);
+      _pxRect(canvas, -2.2, -11.2, 0.8, 0.8, _surface, alpha);
+      _pxRect(canvas, 1.0, -11.6, 1.6, 1.8, _ink, alpha);
+      _pxRect(canvas, 1.4, -11.2, 0.8, 0.8, _surface, alpha);
+      _pxRect(canvas, -0.8, -9.3, 1.6, 1.5, _ink, alpha);
       return;
     }
 
     if (_mood == _MascotMood.charging && _chargeRatio > 0.25) {
-      // Determined > < eyes during deep charge
-      canvas.drawLine(
-        const Offset(-7.2, -30.5),
-        const Offset(-3.8, -28.5),
-        strokePaint,
-      );
-      canvas.drawLine(
-        const Offset(-7.2, -26.5),
-        const Offset(-3.8, -28.5),
-        strokePaint,
-      );
-      canvas.drawLine(
-        const Offset(7.2, -30.5),
-        const Offset(3.8, -28.5),
-        strokePaint,
-      );
-      canvas.drawLine(
-        const Offset(7.2, -26.5),
-        const Offset(3.8, -28.5),
-        strokePaint,
-      );
-      // Determined little mouth
-      canvas.drawLine(
-        const Offset(-2.2, -23.5),
-        const Offset(2.2, -23.5),
-        strokePaint,
-      );
+      // Determined > < pixel eyes
+      _pxRect(canvas, -2.8, -11.5, 1.0, 0.7, _ink, alpha);
+      _pxRect(canvas, -1.8, -10.8, 1.0, 0.7, _ink, alpha);
+      _pxRect(canvas, -2.8, -10.1, 1.0, 0.7, _ink, alpha);
 
-      // Cute blue sweat drop when near max charge
+      _pxRect(canvas, 1.8, -11.5, 1.0, 0.7, _ink, alpha);
+      _pxRect(canvas, 0.8, -10.8, 1.0, 0.7, _ink, alpha);
+      _pxRect(canvas, 1.8, -10.1, 1.0, 0.7, _ink, alpha);
+
+      _pxRect(canvas, -1.0, -8.8, 2.0, 0.7, _ink, alpha);
+
+      // Pixel sweat drop near max charge
       if (_chargeRatio > 0.72) {
-        final Path drop = Path()
-          ..moveTo(11.5, -39)
-          ..quadraticBezierTo(14.5, -34, 11.5, -33)
-          ..quadraticBezierTo(8.5, -34, 11.5, -39)
-          ..close();
-        canvas.drawPath(
-          drop,
-          Paint()..color = const Color(0xFF38BDF8).withValues(alpha: 0.9 * alpha),
-        );
+        _pxRect(canvas, 5.2, -16.5, 1.6, 2.6, _ink, alpha);
+        _pxRect(canvas, 5.5, -16.1, 1.0, 1.8, _sky, alpha);
       }
       return;
     }
 
-    // Idle or Jumping: glossy expressive round eyes with blink support
-    final double blinkClose =
-        _blinkProgress > 0.0 ? math.sin(_blinkProgress * math.pi) : 0.0;
-    final double eyeH = (5.4 * (1.0 - blinkClose * 0.88)).clamp(0.8, 5.4);
-
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(-5.2, -29.0), width: 4.4, height: eyeH),
-      eyePaint,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(5.2, -29.0), width: 4.4, height: eyeH),
-      eyePaint,
-    );
-
-    if (eyeH > 2.4) {
-      final Paint sparkle = Paint()..color = Colors.white.withValues(alpha: alpha);
-      canvas.drawCircle(const Offset(-6.0, -30.2), 1.3, sparkle);
-      canvas.drawCircle(const Offset(4.4, -30.2), 1.3, sparkle);
+    // Idle or Jumping: crisp square pixel eyes with white glint
+    final bool blinking = _blinkProgress > 0.15 && _blinkProgress < 0.85;
+    if (blinking) {
+      _pxRect(canvas, -2.6, -10.5, 1.6, 0.7, _ink, alpha);
+      _pxRect(canvas, 1.0, -10.5, 1.6, 0.7, _ink, alpha);
+    } else {
+      _pxRect(canvas, -2.6, -11.6, 1.5, 1.9, _ink, alpha);
+      _pxRect(canvas, 1.1, -11.6, 1.5, 1.9, _ink, alpha);
+      _pxRect(canvas, -2.5, -11.5, 0.6, 0.6, _surface, alpha);
+      _pxRect(canvas, 1.2, -11.5, 0.6, 0.6, _surface, alpha);
     }
 
-    // Friendly little smile
-    final Path smile = Path()
-      ..moveTo(-2.4, -24.2)
-      ..quadraticBezierTo(0, -21.8, 2.4, -24.2);
-    canvas.drawPath(smile, strokePaint..strokeWidth = 1.6);
-  }
-
-  void _drawHappyArcEye(Canvas canvas, Offset center, Paint paint) {
-    final Path arc = Path()
-      ..moveTo(center.dx - 2.8, center.dy + 1.0)
-      ..quadraticBezierTo(center.dx, center.dy - 2.6, center.dx + 2.8, center.dy + 1.0);
-    canvas.drawPath(arc, paint);
+    // Friendly pixel smile
+    _pxRect(canvas, -1.0, -8.8, 2.0, 0.7, _ink, alpha);
   }
 }

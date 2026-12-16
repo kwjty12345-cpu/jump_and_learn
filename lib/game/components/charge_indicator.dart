@@ -3,28 +3,26 @@ import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import '../physics/isometric_math.dart';
 
-/// Overhead direct-response charge bar; flashes rapidly above 82% as auto-jump warning.
+/// Overhead Neo-Arcade segmented pixel charge bar; flashes tomato above 82%.
 class ChargeIndicator extends PositionComponent {
   double charge01 = 0.0;
   bool visible = false;
   double _blinkClock = 0.0;
 
+  static const Color _ink = Color(0xFF17151F);
+  static const Color _surface = Color(0xFFFFFFFF);
+  static const Color _lime = Color(0xFFB8F34B);
+  static const Color _sun = Color(0xFFFFD23F);
+  static const Color _primary = Color(0xFFFF6B2C);
+  static const Color _tomato = Color(0xFFFF5A47);
+
   ChargeIndicator() : super(priority: 90000);
 
   Color _barColor(double t) {
     final double c = t.clamp(0.0, 1.0);
-    if (c < 0.52) {
-      return Color.lerp(
-        const Color(0xFF00C2A8),
-        const Color(0xFFFFB84D),
-        c / 0.52,
-      )!;
-    }
-    return Color.lerp(
-      const Color(0xFFFFB84D),
-      const Color(0xFFFF4D8D),
-      (c - 0.52) / 0.48,
-    )!;
+    if (c < 0.42) return _lime;
+    if (c < 0.74) return _sun;
+    return _primary;
   }
 
   @override
@@ -37,59 +35,54 @@ class ChargeIndicator extends PositionComponent {
   void render(Canvas canvas) {
     if (!visible || charge01 <= 0.005) return;
 
-    const double barW = 84.0;
-    const double barH = 11.0;
-    const double yOff = -92.0;
+    const double barW = 86.0;
+    const double barH = 14.0;
+    const double yOff = -88.0;
     final double c = charge01.clamp(0.0, 1.0);
     final bool nearMax = c >= 0.82;
     final bool flashOn = nearMax && math.sin(_blinkClock) > 0.0;
 
-    final RRect bg = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(-barW / 2, yOff, barW, barH),
-      const Radius.circular(6),
+    const Rect outer = Rect.fromLTWH(-barW / 2, yOff, barW, barH);
+
+    // Crisp hard shadow
+    canvas.drawRect(
+      outer.shift(const Offset(2.5, 2.5)),
+      Paint()..color = _ink,
     );
 
-    // Soft floating shadow for bright-sky legibility
-    canvas.drawRRect(
-      bg.shift(const Offset(0, 3)),
-      Paint()
-        ..color = const Color(0xFF475569).withValues(alpha: 0.18)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
+    // White track
+    canvas.drawRect(outer, Paint()..color = _surface);
 
-    // Frosted white capsule track
-    canvas.drawRRect(
-      bg,
-      Paint()..color = Colors.white.withValues(alpha: 0.90),
-    );
+    // Segmented pixel blocks inside bar
+    const int segments = 10;
+    const double pad = 3.0;
+    const double gap = 2.0;
+    final double segW = (barW - pad * 2 - gap * (segments - 1)) / segments;
+    final int filledCount = (c * segments).ceil().clamp(0, segments);
+    final Color activeColor = flashOn ? _tomato : _barColor(c);
+    final Paint segPaint = Paint()..color = activeColor;
 
-    final double fillW = (barW - 4.0) * c;
-    if (fillW > 0) {
-      final Color activeColor =
-          flashOn ? const Color(0xFFF43F5E) : _barColor(c);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(-barW / 2 + 2, yOff + 2, fillW, barH - 4),
-          const Radius.circular(4.5),
-        ),
-        Paint()..color = activeColor,
+    for (int i = 0; i < filledCount; i++) {
+      final double sx = -barW / 2 + pad + i * (segW + gap);
+      canvas.drawRect(
+        Rect.fromLTWH(sx, yOff + pad, segW, barH - pad * 2),
+        segPaint,
       );
     }
 
-    canvas.drawRRect(
-      bg,
+    // 2px crisp ink outline
+    canvas.drawRect(
+      outer,
       Paint()
-        ..color = nearMax
-            ? (flashOn ? const Color(0xFFF43F5E) : const Color(0xFFFF4D8D))
-            : const Color(0xFF94A3B8).withValues(alpha: 0.35)
+        ..color = nearMax && flashOn ? _tomato : _ink
         ..style = PaintingStyle.stroke
-        ..strokeWidth = nearMax ? 1.8 : 1.1,
+        ..strokeWidth = 2.2,
     );
   }
 }
 
-/// Accessible landing preview synced 1:1 with hit-test:
-/// Safe = pink ring, Perfect = double gold ring, Fall = red ring + X cross.
+/// Pixel landing preview synced 1:1 with hit-test:
+/// Safe = orange diamond, Perfect = double sun diamond, Fall = tomato X cross.
 class JumpTrajectoryPreview extends PositionComponent {
   bool visible = false;
   bool showArc = true;
@@ -102,21 +95,29 @@ class JumpTrajectoryPreview extends PositionComponent {
   double targetWy = 0.0;
   double peakHeight = 115.0;
 
+  static const Color _ink = Color(0xFF17151F);
+  static const Color _primary = Color(0xFFFF6B2C);
+  static const Color _sun = Color(0xFFFFD23F);
+  static const Color _tomato = Color(0xFFFF5A47);
+
   JumpTrajectoryPreview() : super(priority: 65000);
 
   @override
   void render(Canvas canvas) {
     if (!visible) return;
 
-    final Color accent = !isSafeLanding
-        ? const Color(0xFFF43F5E)
-        : (isPerfectLanding ? const Color(0xFFFFB84D) : const Color(0xFFFF4D8D));
+    final Color accent =
+        !isSafeLanding ? _tomato : (isPerfectLanding ? _sun : _primary);
 
     if (showArc) {
-      final Paint haloPaint = Paint()..color = Colors.white.withValues(alpha: 0.85);
-      final Paint dotPaint = Paint()..color = accent.withValues(alpha: 0.90);
-      for (int i = 1; i < 11; i++) {
-        final double t = i / 11;
+      final Paint fill = Paint()..color = accent;
+      final Paint border = Paint()
+        ..color = _ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+
+      for (int i = 1; i < 10; i++) {
+        final double t = i / 10;
         final double wx = startWx + (targetWx - startWx) * t;
         final double wy = startWy + (targetWy - startWy) * t;
         final Vector2 p = IsometricMath.worldToScreen(
@@ -124,82 +125,57 @@ class JumpTrajectoryPreview extends PositionComponent {
           wy,
           IsometricMath.parabolaZ(t, peakHeight),
         );
-        final Offset pt = Offset(p.x, p.y);
-        canvas.drawCircle(pt, 4.2, haloPaint);
-        canvas.drawCircle(pt, 2.8, dotPaint);
+        final Rect sq =
+            Rect.fromCenter(center: Offset(p.x, p.y), width: 6, height: 6);
+        canvas.drawRect(sq, fill);
+        canvas.drawRect(sq, border);
       }
     }
 
     final Vector2 land = IsometricMath.worldToScreen(targetWx, targetWy, 0.0);
     final Offset center = Offset(land.x, land.y);
 
+    void drawDiamond(double rx, double ry, {Color? fill, Color? stroke, double sw = 2.2}) {
+      final Path d = Path()
+        ..moveTo(center.dx, center.dy - ry)
+        ..lineTo(center.dx + rx, center.dy)
+        ..lineTo(center.dx, center.dy + ry)
+        ..lineTo(center.dx - rx, center.dy)
+        ..close();
+      if (fill != null) canvas.drawPath(d, Paint()..color = fill);
+      if (stroke != null) {
+        canvas.drawPath(
+          d,
+          Paint()
+            ..color = stroke
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = sw,
+        );
+      }
+    }
+
     if (!isSafeLanding) {
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 34, height: 18),
-        Paint()
-          ..color = const Color(0xFFF43F5E).withValues(alpha: 0.14)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 34, height: 18),
-        Paint()
-          ..color = accent.withValues(alpha: 0.95)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6,
-      );
+      drawDiamond(18, 10, fill: _tomato.withValues(alpha: 0.22), stroke: _tomato, sw: 2.4);
       final Paint xPaint = Paint()
-        ..color = accent
-        ..strokeWidth = 2.8
-        ..strokeCap = StrokeCap.round;
+        ..color = _tomato
+        ..strokeWidth = 3.0
+        ..strokeCap = StrokeCap.square;
       canvas.drawLine(
-        Offset(center.dx - 7, center.dy - 4.5),
-        Offset(center.dx + 7, center.dy + 4.5),
+        Offset(center.dx - 7, center.dy - 4),
+        Offset(center.dx + 7, center.dy + 4),
         xPaint,
       );
       canvas.drawLine(
-        Offset(center.dx + 7, center.dy - 4.5),
-        Offset(center.dx - 7, center.dy + 4.5),
+        Offset(center.dx + 7, center.dy - 4),
+        Offset(center.dx - 7, center.dy + 4),
         xPaint,
       );
     } else if (isPerfectLanding) {
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 38, height: 20),
-        Paint()..color = accent.withValues(alpha: 0.16),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 38, height: 20),
-        Paint()
-          ..color = accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 22, height: 12),
-        Paint()
-          ..color = accent.withValues(alpha: 0.80)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.9,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 8.5, height: 4.8),
-        Paint()..color = accent,
-      );
+      drawDiamond(20, 11, fill: _sun.withValues(alpha: 0.28), stroke: _ink, sw: 2.2);
+      drawDiamond(12, 6.5, fill: _sun, stroke: _ink, sw: 1.8);
     } else {
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 32, height: 17),
-        Paint()..color = accent.withValues(alpha: 0.12),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 32, height: 17),
-        Paint()
-          ..color = accent.withValues(alpha: 0.92)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 9, height: 5),
-        Paint()..color = accent.withValues(alpha: 0.90),
-      );
+      drawDiamond(16, 9, fill: _primary.withValues(alpha: 0.22), stroke: _ink, sw: 2.0);
+      drawDiamond(6, 3.5, fill: _primary);
     }
   }
 }
@@ -207,7 +183,12 @@ class JumpTrajectoryPreview extends PositionComponent {
 class LandingBurstEffect extends PositionComponent {
   final bool isPerfect;
   double _elapsed = 0.0;
-  static const double _duration = 0.56;
+  static const double _duration = 0.52;
+
+  static const Color _ink = Color(0xFF17151F);
+  static const Color _primary = Color(0xFFFF6B2C);
+  static const Color _sun = Color(0xFFFFD23F);
+  static const Color _lime = Color(0xFFB8F34B);
 
   LandingBurstEffect({required Vector2 screenPosition, this.isPerfect = false})
       : super(position: screenPosition, priority: 80000);
@@ -225,56 +206,59 @@ class LandingBurstEffect extends PositionComponent {
     final double ease = 1.0 - math.pow(1.0 - t, 3).toDouble();
     final double alpha = (1.0 - t).clamp(0.0, 1.0);
 
-    final Color ring =
-        isPerfect ? const Color(0xFFFFB84D) : const Color(0xFFFF4D8D);
-    final Color secondary =
-        isPerfect ? const Color(0xFFFF4D8D) : const Color(0xFF00C2A8);
+    final Color main = isPerfect ? _sun : _lime;
+    final Color secondary = _primary;
 
-    // Primary isometric water-ripple ring
-    final double rx1 = 16.0 + ease * (isPerfect ? 64.0 : 46.0);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: rx1 * 2, height: rx1 * 1.04),
+    // Expanding isometric pixel diamond wave
+    final double rx = 14.0 + ease * (isPerfect ? 60.0 : 42.0);
+    final double ry = rx * 0.54;
+    final Path wave = Path()
+      ..moveTo(0, -ry)
+      ..lineTo(rx, 0)
+      ..lineTo(0, ry)
+      ..lineTo(-rx, 0)
+      ..close();
+    canvas.drawPath(
+      wave,
       Paint()
-        ..color = ring.withValues(alpha: alpha * 0.85)
+        ..color = main.withValues(alpha: alpha)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = (isPerfect ? 3.4 : 2.5) * (1.0 - t * 0.5),
+        ..strokeWidth = isPerfect ? 3.2 : 2.4,
     );
 
-    // Delayed secondary inner ripple
-    if (t > 0.12) {
-      final double t2 = ((t - 0.12) / 0.88).clamp(0.0, 1.0);
-      final double rx2 = 10.0 + t2 * (isPerfect ? 44.0 : 30.0);
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: rx2 * 2, height: rx2 * 1.04),
-        Paint()
-          ..color = secondary.withValues(alpha: (1.0 - t2) * 0.65)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0 * (1.0 - t2 * 0.5),
-      );
-    }
-
-    // Radial pastel particles hopping up and outward
-    final int count = isPerfect ? 14 : 8;
+    // Square pixel particles hopping outward
+    final int count = isPerfect ? 12 : 8;
     for (int i = 0; i < count; i++) {
       final double a = (i / count) * math.pi * 2.0 + 0.25;
-      final double d = 14.0 + ease * (isPerfect ? 58.0 : 40.0);
+      final double d = 12.0 + ease * (isPerfect ? 54.0 : 38.0);
       final double lift = math.sin(t * math.pi) * (isPerfect ? 26.0 : 16.0);
       final Offset pos = Offset(
         math.cos(a) * d,
         math.sin(a) * d * 0.54 - lift,
       );
-      final Color pColor = i.isEven ? ring : secondary;
-      final double r = (isPerfect ? 4.2 : 3.0) * alpha;
-      canvas.drawCircle(pos, r, Paint()..color = pColor.withValues(alpha: alpha));
+      final Color pColor = i.isEven ? main : secondary;
+      final double sz = (isPerfect ? 7.5 : 5.5) * alpha;
+      final Rect r = Rect.fromCenter(center: pos, width: sz, height: sz);
+      canvas.drawRect(r, Paint()..color = pColor.withValues(alpha: alpha));
+      canvas.drawRect(
+        r,
+        Paint()
+          ..color = _ink.withValues(alpha: alpha * 0.8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
     }
   }
 }
 
+/// Crisp Neo-Arcade pixel badge toast floating upward on Perfect / Penalty / Freeze.
 class FloatingFeedbackText extends PositionComponent {
   final String text;
   final Color color;
   double _elapsed = 0.0;
   static const double _duration = 1.05;
+
+  static const Color _ink = Color(0xFF17151F);
 
   FloatingFeedbackText({
     required Vector2 startPosition,
@@ -286,7 +270,7 @@ class FloatingFeedbackText extends PositionComponent {
   void update(double dt) {
     super.update(dt);
     _elapsed += dt;
-    position.y -= 42.0 * dt;
+    position.y -= 40.0 * dt;
     if (_elapsed >= _duration) removeFromParent();
   }
 
@@ -296,20 +280,19 @@ class FloatingFeedbackText extends PositionComponent {
     final double alpha =
         (t < 0.72 ? 1.0 : 1.0 - (t - 0.72) / 0.28).clamp(0.0, 1.0);
 
-    // Snappy elastic pop-in scale
     final double popT = (t / 0.18).clamp(0.0, 1.0);
     final double popScale = popT < 1.0
-        ? (0.65 + 0.45 * math.sin(popT * math.pi * 0.75))
+        ? (0.70 + 0.40 * math.sin(popT * math.pi * 0.75))
         : 1.0;
 
     final TextPainter fillTp = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          color: color.withValues(alpha: alpha),
-          fontSize: 16,
+          color: _ink.withValues(alpha: alpha),
+          fontSize: 14.5,
           fontWeight: FontWeight.w900,
-          letterSpacing: 0.7,
+          letterSpacing: 0.6,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -318,31 +301,24 @@ class FloatingFeedbackText extends PositionComponent {
     canvas.save();
     canvas.scale(popScale, popScale);
 
-    // Crisp frosted white pill behind text for 4.5:1+ contrast on bright sky
-    final RRect badge = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset.zero,
-        width: fillTp.width + 22,
-        height: fillTp.height + 10,
-      ),
-      const Radius.circular(14),
+    final Rect badge = Rect.fromCenter(
+      center: Offset.zero,
+      width: fillTp.width + 20,
+      height: fillTp.height + 10,
     );
-    canvas.drawRRect(
-      badge.shift(const Offset(0, 3)),
-      Paint()
-        ..color = const Color(0xFF475569).withValues(alpha: 0.16 * alpha)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    // Hard shadow
+    canvas.drawRect(
+      badge.shift(const Offset(2.5, 2.5)),
+      Paint()..color = _ink.withValues(alpha: alpha),
     );
-    canvas.drawRRect(
-      badge,
-      Paint()..color = Colors.white.withValues(alpha: 0.92 * alpha),
-    );
-    canvas.drawRRect(
+    // Solid Neo-Arcade fill + crisp ink outline
+    canvas.drawRect(badge, Paint()..color = color.withValues(alpha: alpha));
+    canvas.drawRect(
       badge,
       Paint()
-        ..color = color.withValues(alpha: 0.45 * alpha)
+        ..color = _ink.withValues(alpha: alpha)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4,
+        ..strokeWidth = 2.0,
     );
 
     fillTp.paint(canvas, Offset(-fillTp.width / 2, -fillTp.height / 2));
