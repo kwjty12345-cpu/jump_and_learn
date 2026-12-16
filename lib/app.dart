@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/providers/app_preferences_provider.dart';
 import 'core/router/app_router.dart';
+import 'core/theme/app_theme.dart';
 
 class JumpAndLearnApp extends ConsumerWidget {
   const JumpAndLearnApp({super.key});
@@ -8,35 +11,24 @@ class JumpAndLearnApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
-
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFFF06292),
-      surface: Colors.white,
-    );
+    final prefs = ref.watch(appPreferencesProvider);
 
     return MaterialApp.router(
       title: 'Jump & Learn',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colorScheme,
-        scaffoldBackgroundColor: Colors.white,
-        appBarTheme: AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: colorScheme.primary,
-          elevation: 0,
-          centerTitle: true,
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-        ),
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: prefs.themeMode,
       routerConfig: router,
+      builder: (context, child) {
+        final content = child ?? const SizedBox.shrink();
+        if (prefs.reduceMotionOverride == null) return content;
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(disableAnimations: prefs.reduceMotionOverride),
+          child: content,
+        );
+      },
     );
   }
 }

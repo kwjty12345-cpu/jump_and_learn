@@ -1,9 +1,22 @@
 {
   "rules": {
+    ".read": false,
+    ".write": false,
     "rooms": {
       "$roomCode": {
         ".read": "auth != null",
-        ".write": "auth != null"
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() == auth.uid) || (!newData.exists() && (data.child('hostUid').val() == auth.uid || (data.child('players').child(auth.uid).exists() && !data.child('players').child(data.child('hostUid').val()).exists()))))",
+        "status": {
+          ".write": "auth != null && (data.parent().child('hostUid').val() == auth.uid || (data.parent().child('players').child(auth.uid).exists() && (newData.val() == 'playing' || newData.val() == 'finished')))"
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && (data.exists() || data.parent().parent().child('status').val() == 'waiting')"
+          }
+        },
+        "$other": {
+          ".write": "auth != null && data.parent().child('players').child(auth.uid).exists() && $other != 'hostUid' && $other != 'roomCode' && $other != 'discipline' && $other != 'topicId' && $other != 'difficulty' && $other != 'createdAt'"
+        }
       }
     }
   }

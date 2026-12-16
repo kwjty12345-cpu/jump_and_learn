@@ -1,14 +1,27 @@
+import '../constants/app_enums.dart';
+
+DateTime? _parseDateTime(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
+  return (value as dynamic).toDate() as DateTime;
+}
+
 class UserProfile {
   final String uid;
   final String displayName;
   final String email;
   final String major;
+  final UserRole role;
+  final DateTime? createdAt;
 
   const UserProfile({
     required this.uid,
     required this.displayName,
     required this.email,
     required this.major,
+    this.role = UserRole.student,
+    this.createdAt,
   });
 
   factory UserProfile.fromMap(String uid, Map<String, dynamic> map) {
@@ -17,6 +30,8 @@ class UserProfile {
       displayName: (map['displayName'] as String?) ?? 'Student',
       email: (map['email'] as String?) ?? '',
       major: (map['major'] as String?) ?? 'Computer Science',
+      role: UserRole.fromString(map['role'] as String?),
+      createdAt: _parseDateTime(map['createdAt']),
     );
   }
 
@@ -25,6 +40,8 @@ class UserProfile {
       'displayName': displayName,
       'email': email,
       'major': major,
+      'role': role.name,
+      if (createdAt != null) 'createdAt': createdAt,
     };
   }
 }
@@ -55,6 +72,11 @@ class TopicModel {
   final String difficulty; // 'easy' | 'medium' | 'hard'
   final String summaryMarkdown;
   final List<FlashcardItem> flashcards;
+  final String authorId;
+  final ContentStatus status;
+  final String? reviewNote;
+  final String? reviewedBy;
+  final DateTime? updatedAt;
 
   const TopicModel({
     required this.id,
@@ -63,6 +85,11 @@ class TopicModel {
     required this.difficulty,
     required this.summaryMarkdown,
     required this.flashcards,
+    this.authorId = '',
+    this.status = ContentStatus.pending,
+    this.reviewNote,
+    this.reviewedBy,
+    this.updatedAt,
   });
 
   factory TopicModel.fromMap(String id, Map<String, dynamic> map) {
@@ -71,11 +98,16 @@ class TopicModel {
       id: id,
       discipline: (map['discipline'] as String?) ?? 'Computer Science',
       title: (map['title'] as String?) ?? '',
-      difficulty: (map['difficulty'] as String?) ?? 'medium',
+      difficulty: ((map['difficulty'] as String?) ?? 'medium').toLowerCase(),
       summaryMarkdown: (map['summaryMarkdown'] as String?) ?? '',
       flashcards: rawCards
           .map((e) => FlashcardItem.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      authorId: (map['authorId'] as String?) ?? '',
+      status: ContentStatus.fromString(map['status'] as String?),
+      reviewNote: map['reviewNote'] as String?,
+      reviewedBy: map['reviewedBy'] as String?,
+      updatedAt: _parseDateTime(map['updatedAt']),
     );
   }
 
@@ -83,9 +115,14 @@ class TopicModel {
     return {
       'discipline': discipline,
       'title': title,
-      'difficulty': difficulty,
+      'difficulty': difficulty.toLowerCase(),
       'summaryMarkdown': summaryMarkdown,
       'flashcards': flashcards.map((c) => c.toMap()).toList(),
+      'authorId': authorId,
+      'status': status.name,
+      if (reviewNote != null) 'reviewNote': reviewNote,
+      if (reviewedBy != null) 'reviewedBy': reviewedBy,
+      if (updatedAt != null) 'updatedAt': updatedAt,
     };
   }
 }
@@ -96,6 +133,8 @@ class QuestionModel {
   final List<String> options;
   final int correctIndex;
   final String explanation;
+  final String difficulty; // 'easy' | 'medium' | 'hard'
+  final String authorId;
 
   const QuestionModel({
     required this.id,
@@ -103,6 +142,8 @@ class QuestionModel {
     required this.options,
     required this.correctIndex,
     required this.explanation,
+    this.difficulty = 'medium',
+    this.authorId = '',
   });
 
   factory QuestionModel.fromMap(String id, Map<String, dynamic> map) {
@@ -111,8 +152,10 @@ class QuestionModel {
       id: id,
       prompt: (map['prompt'] as String?) ?? '',
       options: rawOptions.map((e) => e.toString()).toList(),
-      correctIndex: (map['correctIndex'] as int?) ?? 0,
+      correctIndex: (map['correctIndex'] as num?)?.toInt() ?? 0,
       explanation: (map['explanation'] as String?) ?? '',
+      difficulty: ((map['difficulty'] as String?) ?? 'medium').toLowerCase(),
+      authorId: (map['authorId'] as String?) ?? '',
     );
   }
 
@@ -122,6 +165,8 @@ class QuestionModel {
       'options': options,
       'correctIndex': correctIndex,
       'explanation': explanation,
+      'difficulty': difficulty.toLowerCase(),
+      'authorId': authorId,
     };
   }
 }
@@ -132,14 +177,17 @@ class LeaderboardEntry {
   final String displayName;
   final String discipline;
   final String topicId;
-  final String difficulty;
-  final String mode; // 'solo' | 'multiplayer'
+  final String difficulty; // 'easy' | 'medium' | 'hard'
+  final String mode; // normalized lowercase: 'solo' | 'multiplayer'
   final int warmupTimeMs;
   final int gameplayTimeMs;
   final int totalTimeMs;
+  final int falls;
+  final double accuracy;
+  final DateTime? createdAt;
 
   const LeaderboardEntry({
-    required this.id,
+    this.id = '',
     required this.uid,
     required this.displayName,
     required this.discipline,
@@ -148,21 +196,29 @@ class LeaderboardEntry {
     required this.mode,
     required this.warmupTimeMs,
     required this.gameplayTimeMs,
-    required this.totalTimeMs,
-  });
+    int? totalTimeMs,
+    this.falls = 0,
+    this.accuracy = 1.0,
+    this.createdAt,
+  }) : totalTimeMs = totalTimeMs ?? (warmupTimeMs + gameplayTimeMs);
 
   factory LeaderboardEntry.fromMap(String id, Map<String, dynamic> map) {
+    final warmup = (map['warmupTimeMs'] as num?)?.toInt() ?? 0;
+    final gameplay = (map['gameplayTimeMs'] as num?)?.toInt() ?? 0;
     return LeaderboardEntry(
       id: id,
       uid: (map['uid'] as String?) ?? '',
       displayName: (map['displayName'] as String?) ?? 'Anonymous',
       discipline: (map['discipline'] as String?) ?? '',
       topicId: (map['topicId'] as String?) ?? '',
-      difficulty: (map['difficulty'] as String?) ?? 'medium',
-      mode: (map['mode'] as String?) ?? 'solo',
-      warmupTimeMs: (map['warmupTimeMs'] as int?) ?? 0,
-      gameplayTimeMs: (map['gameplayTimeMs'] as int?) ?? 0,
-      totalTimeMs: (map['totalTimeMs'] as int?) ?? 0,
+      difficulty: ((map['difficulty'] as String?) ?? 'medium').toLowerCase(),
+      mode: ((map['mode'] as String?) ?? 'solo').toLowerCase(),
+      warmupTimeMs: warmup,
+      gameplayTimeMs: gameplay,
+      totalTimeMs: (map['totalTimeMs'] as num?)?.toInt() ?? (warmup + gameplay),
+      falls: (map['falls'] as num?)?.toInt() ?? 0,
+      accuracy: (map['accuracy'] as num?)?.toDouble() ?? 1.0,
+      createdAt: _parseDateTime(map['createdAt']),
     );
   }
 
@@ -172,11 +228,14 @@ class LeaderboardEntry {
       'displayName': displayName,
       'discipline': discipline,
       'topicId': topicId,
-      'difficulty': difficulty,
-      'mode': mode,
+      'difficulty': difficulty.toLowerCase(),
+      'mode': mode.toLowerCase(),
       'warmupTimeMs': warmupTimeMs,
       'gameplayTimeMs': gameplayTimeMs,
       'totalTimeMs': totalTimeMs,
+      'falls': falls,
+      'accuracy': accuracy,
+      if (createdAt != null) 'createdAt': createdAt,
     };
   }
 }
