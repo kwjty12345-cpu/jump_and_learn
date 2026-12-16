@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
+
+import '../../../core/theme/app_tokens.dart';
 import '../domain/multiplayer_models.dart';
 import '../providers/multiplayer_providers.dart';
 
@@ -17,31 +20,21 @@ class RaceProgressHud extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = context.tokens;
     final uid = currentUid ?? ref.watch(multiplayerIdentityProvider).uid;
     final roomAsync = ref.watch(roomStreamProvider(roomCode));
 
     return IgnorePointer(
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
+          constraints: const BoxConstraints(maxWidth: 560),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.22),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: tokens.outline, width: 2.0),
+              boxShadow: tokens.chipHardShadow,
             ),
             child: roomAsync.when(
               loading: () => _buildLoadingRow(context),
@@ -60,32 +53,52 @@ class RaceProgressHud extends ConsumerWidget {
   }
 
   Widget _buildLoadingRow(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const SizedBox(
+        SizedBox(
           width: 14,
           height: 14,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: CircularProgressIndicator(
+            strokeWidth: 2.2,
+            valueColor: AlwaysStoppedAnimation<Color>(tokens.primary),
+          ),
         ),
         const SizedBox(width: 8),
         Text(
-          'Syncing Room #$roomCode...',
-          style: Theme.of(context).textTheme.labelMedium,
+          'Syncing Room #$roomCode…',
+          style: textTheme.bodySmall?.copyWith(
+            color: tokens.text,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ],
     );
   }
 
   Widget _buildOfflineRow(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.wifi_off_rounded, size: 16, color: Colors.orange.shade700),
+        Icon(
+          Symbols.wifi_off_rounded,
+          weight: 600,
+          size: 16,
+          color: tokens.warning,
+        ),
         const SizedBox(width: 8),
         Text(
           'Room #$roomCode · Waiting for live sync',
-          style: Theme.of(context).textTheme.labelMedium,
+          style: textTheme.bodySmall?.copyWith(
+            color: tokens.text,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ],
     );
@@ -97,7 +110,7 @@ class RaceProgressHud extends ConsumerWidget {
     MultiplayerPlayer? me,
     MultiplayerPlayer? opponent,
   ) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     final textTheme = Theme.of(context).textTheme;
     final safeTotal = totalPlatforms <= 0 ? 1 : totalPlatforms;
 
@@ -107,62 +120,66 @@ class RaceProgressHud extends ConsumerWidget {
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: colorScheme.primaryContainer.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(8),
+                color: tokens.sun,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: tokens.outline, width: 1.5),
               ),
               child: Text(
                 'ROOM #${room.roomCode}',
                 style: textTheme.labelSmall?.copyWith(
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
-                  color: colorScheme.primary,
-                  letterSpacing: 0.6,
+                  color: tokens.ink,
+                  letterSpacing: 0.5,
                 ),
               ),
             ),
             const Spacer(),
             Icon(
-              Icons.flag_rounded,
-              size: 15,
-              color: colorScheme.onSurfaceVariant,
+              Symbols.flag_rounded,
+              weight: 600,
+              size: 14,
+              color: tokens.textSecondary,
             ),
             const SizedBox(width: 4),
             Text(
-              'Goal: $safeTotal platforms',
-              style: textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
+              '$safeTotal tiles',
+              style: textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                color: tokens.textSecondary,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        _PlayerProgressRow(
+        _PixelPlayerProgressRow(
           label: me != null ? '${me.displayName} (You)' : 'You',
           player: me,
           totalPlatforms: safeTotal,
-          barColor: colorScheme.primary,
+          barColor: tokens.primary,
         ),
         const SizedBox(height: 6),
-        _PlayerProgressRow(
+        _PixelPlayerProgressRow(
           label: opponent?.displayName ?? 'Opponent',
           player: opponent,
           totalPlatforms: safeTotal,
-          barColor: const Color(0xFF00ACC1),
+          barColor: tokens.sky,
         ),
       ],
     );
   }
 }
 
-class _PlayerProgressRow extends StatelessWidget {
+class _PixelPlayerProgressRow extends StatelessWidget {
   final String label;
   final MultiplayerPlayer? player;
   final int totalPlatforms;
   final Color barColor;
 
-  const _PlayerProgressRow({
+  const _PixelPlayerProgressRow({
     required this.label,
     required this.player,
     required this.totalPlatforms,
@@ -178,6 +195,7 @@ class _PlayerProgressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final textTheme = Theme.of(context).textTheme;
     final index = (player?.platformIndex ?? 0).clamp(0, totalPlatforms);
     final progress = (index / totalPlatforms).clamp(0.0, 1.0);
@@ -191,11 +209,15 @@ class _PlayerProgressRow extends StatelessWidget {
         Row(
           children: [
             Container(
-              width: 8,
-              height: 8,
+              width: 10,
+              height: 10,
               decoration: BoxDecoration(
-                color: isConnected ? barColor : Colors.grey,
-                shape: BoxShape.circle,
+                color: isConnected ? barColor : tokens.surfaceAlt,
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(
+                  color: isConnected ? tokens.outline : tokens.line,
+                  width: 1.5,
+                ),
               ),
             ),
             const SizedBox(width: 6),
@@ -204,50 +226,69 @@ class _PlayerProgressRow extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: textTheme.labelMedium?.copyWith(
+                style: textTheme.bodySmall?.copyWith(
+                  fontSize: 12.5,
+                  color: tokens.text,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
             if (finishMs != null)
-              _StatusBadge(
+              _PixelStatusBadge(
                 text: 'FINISHED ${_formatMs(finishMs)}',
-                color: Colors.green.shade700,
+                bg: tokens.lime,
+                fg: tokens.ink,
+                border: tokens.outline,
               )
             else if (isRespawning)
-              _StatusBadge(
+              _PixelStatusBadge(
                 text: 'RESPAWNING',
-                color: Colors.orange.shade800,
+                bg: tokens.tomato,
+                fg: tokens.ink,
+                border: tokens.outline,
               )
             else if (player != null && !isConnected)
-              const _StatusBadge(
+              _PixelStatusBadge(
                 text: 'OFFLINE',
-                color: Colors.grey,
+                bg: tokens.surfaceAlt,
+                fg: tokens.textMuted,
+                border: tokens.line,
               ),
             const SizedBox(width: 8),
             Text(
-              '$index / $totalPlatforms',
-              style: textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: barColor,
+              '$index/$totalPlatforms',
+              style: textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: tokens.text,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
         ),
         const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
+        Container(
+          height: 9,
+          decoration: BoxDecoration(
+            color: tokens.surfaceAlt,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: tokens.outline, width: 1.5),
+          ),
           child: TweenAnimationBuilder<double>(
             tween: Tween<double>(end: progress),
-            duration: const Duration(milliseconds: 260),
+            duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
-            builder: (context, animatedValue, _) {
-              return LinearProgressIndicator(
-                value: animatedValue,
-                minHeight: 7,
-                backgroundColor: barColor.withValues(alpha: 0.16),
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  isRespawning ? Colors.orange.shade600 : barColor,
+            builder: (_, animatedValue, _) {
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: animatedValue,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isRespawning ? tokens.tomato : barColor,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
               );
             },
@@ -258,29 +299,35 @@ class _PlayerProgressRow extends StatelessWidget {
   }
 }
 
-class _StatusBadge extends StatelessWidget {
+class _PixelStatusBadge extends StatelessWidget {
   final String text;
-  final Color color;
+  final Color bg;
+  final Color fg;
+  final Color border;
 
-  const _StatusBadge({
+  const _PixelStatusBadge({
     required this.text,
-    required this.color,
+    required this.bg,
+    required this.fg,
+    required this.border,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: border, width: 1.4),
       ),
       child: Text(
         text,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: color,
+              color: fg,
               fontSize: 10,
               fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
             ),
       ),
     );
